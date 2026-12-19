@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::Parser;
-use med_ia::{optimize, Level, Options};
+use med_ia::{optimize, parse_color, Format, Level, Options, Size, Target};
 use rayon::prelude::*;
 use serde::Serialize;
 
@@ -15,7 +15,7 @@ use serde::Serialize;
 #[command(
     name = "med-ia",
     version,
-    about = "Optimise JPEG, PNG, GIF and WebP files without changing their format"
+    about = "Optimise JPEG, PNG, GIF and WebP files; optionally scale them down or change their format"
 )]
 struct Cli {
     /// Files or directories. Use `-` to read stdin and write stdout.
@@ -33,6 +33,33 @@ struct Cli {
     /// Drop EXIF, ICC profiles and text chunks.
     #[arg(long)]
     strip_metadata: bool,
+
+    /// Output format: jpeg, png, webp, gif, or auto (smallest). Default: keep the input format.
+    /// When the format changes, the result is a new file with the new extension next to the
+    /// input; the original stays unless --remove-original is given.
+    #[arg(short = 't', long = "type", value_name = "FORMAT")]
+    target: Option<String>,
+
+    /// Scale down to fit hd (1280x720), fhd (1920x1080), 2k (2560x1440), 4k (3840x2160) or
+    /// WIDTHxHEIGHT. Keeps the aspect ratio, never enlarges, ignores orientation.
+    #[arg(short = 's', long, value_name = "SIZE")]
+    size: Option<String>,
+
+    /// Colour for flattening transparency when the output is JPEG, as #rrggbb (default #ffffff).
+    #[arg(long, value_name = "COLOR")]
+    background: Option<String>,
+
+    /// Refuse images with more pixels than this; 0 turns the check off (default 100000000).
+    #[arg(long, value_name = "PIXELS")]
+    max_pixels: Option<u64>,
+
+    /// After writing a converted file in place, delete the original.
+    #[arg(long)]
+    remove_original: bool,
+
+    /// Replace a destination file that already exists (otherwise that file is reported as an error).
+    #[arg(long)]
+    overwrite: bool,
 
     /// Write results into this directory instead of replacing the inputs.
     #[arg(short, long)]
@@ -62,7 +89,11 @@ struct Cli {
 #[derive(Serialize)]
 struct Report {
     path: String,
+    output: Option<String>,
     format: Option<&'static str>,
+    width: Option<u32>,
+    height: Option<u32>,
+    larger_than_input: bool,
     in_bytes: u64,
     out_bytes: u64,
     changed: bool,
@@ -149,11 +180,21 @@ fn write_atomic(dest: &Path, bytes: &[u8]) -> std::io::Result<()> {
     })
 }
 
-fn process(job: &Job, opts: &Options, dry_run: bool) -> Report {
+struct WriteFlags {
+    dry_run: bool,
+    remove_original: bool,
+    overwrite: bool,
+}
+
+fn process(job: &Job, opts: &Options, flags: &WriteFlags) -> Report {
     let path = job.input.display().to_string();
     let fail = |msg: String, in_bytes: u64| Report {
         path: path.clone(),
+        output: None,
         format: None,
+        width: None,
+        height: None,
+        larger_than_input: false,
         in_bytes,
         out_bytes: in_bytes,
         changed: false,
@@ -169,19 +210,48 @@ fn process(job: &Job, opts: &Options, dry_run: bool) -> Report {
         Ok(o) => o,
         Err(e) => return fail(e.to_string(), in_bytes),
     };
-    if !dry_run {
-        let write = match (&job.dest, out.changed) {
-            (None, false) => Ok(()), // in place and nothing smaller: leave the file alone
-            (None, true) => write_atomic(&job.input, &out.bytes),
-            (Some(d), _) => write_atomic(d, &out.bytes),
-        };
-        if let Err(e) = write {
+
+    // A new format means a new file name.
+    let format_changed = Format::detect(&input) != Some(out.format);
+    let with_ext = |p: &Path| {
+        if format_changed {
+            p.with_extension(out.format.extension())
+        } else {
+            p.to_path_buf()
+        }
+    };
+    let dest = with_ext(job.dest.as_deref().unwrap_or(&job.input));
+    let replaces_input = dest == job.input;
+
+    if !flags.dry_run {
+        if replaces_input && !out.changed {
+            // Nothing smaller was found: leave the file alone.
+        } else if !replaces_input && !flags.overwrite && dest.exists() {
+            return fail(
+                format!("{} already exists, use --overwrite", dest.display()),
+                in_bytes,
+            );
+        } else if let Err(e) = write_atomic(&dest, &out.bytes) {
             return fail(format!("write failed: {e}"), in_bytes);
+        } else if flags.remove_original && job.dest.is_none() && !replaces_input {
+            if let Err(e) = std::fs::remove_file(&job.input) {
+                return fail(
+                    format!(
+                        "wrote {} but could not remove the original: {e}",
+                        dest.display()
+                    ),
+                    in_bytes,
+                );
+            }
         }
     }
     Report {
         path,
+        output: Some(dest.display().to_string()),
         format: Some(out.format.extension()),
+        width: Some(out.width),
+        height: Some(out.height),
+        larger_than_input: out.larger_than_input,
         in_bytes,
         out_bytes: out.bytes.len() as u64,
         changed: out.changed,
@@ -217,11 +287,62 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    let usage = |msg: String| {
+        eprintln!("error: {msg}");
+        ExitCode::from(2)
+    };
+    let target = match cli
+        .target
+        .clone()
+        .or(cfg.target.clone())
+        .map(|t| t.parse::<Target>())
+    {
+        Some(Ok(t)) => t,
+        Some(Err(e)) => return usage(e.to_string()),
+        None => Target::Keep,
+    };
+    let max_size = match cli
+        .size
+        .clone()
+        .or(cfg.size.clone())
+        .map(|s| s.parse::<Size>())
+    {
+        Some(Ok(s)) => Some(s),
+        Some(Err(e)) => return usage(e.to_string()),
+        None => None,
+    };
+    let background = match cli
+        .background
+        .clone()
+        .or(cfg.background.clone())
+        .map(|c| parse_color(&c))
+    {
+        Some(Ok(c)) => c,
+        Some(Err(e)) => return usage(e.to_string()),
+        None => Options::default().background,
+    };
+    let max_input_pixels = match cli.max_pixels {
+        Some(0) => None,
+        Some(n) => Some(n),
+        None => Options::default().max_input_pixels,
+    };
+    if cli.remove_original && cli.output.is_some() {
+        return usage("--remove-original cannot be combined with --output".into());
+    }
     let opts = Options {
         level,
         lossless_only: cli.lossless_only || cfg.lossless_only.unwrap_or(false),
         strip_metadata: cli.strip_metadata || cfg.strip_metadata.unwrap_or(false),
+        target,
+        max_size,
+        background,
+        max_input_pixels,
         ..Options::default()
+    };
+    let flags = WriteFlags {
+        dry_run: cli.dry_run,
+        remove_original: cli.remove_original,
+        overwrite: cli.overwrite,
     };
 
     if cli.paths.len() == 1 && cli.paths[0].as_os_str() == "-" {
@@ -259,10 +380,7 @@ fn main() -> ExitCode {
         eprintln!("error: {e}");
         return ExitCode::from(2);
     }
-    let reports: Vec<Report> = jobs
-        .par_iter()
-        .map(|j| process(j, &opts, cli.dry_run))
-        .collect();
+    let reports: Vec<Report> = jobs.par_iter().map(|j| process(j, &opts, &flags)).collect();
 
     let failed = reports.iter().filter(|r| r.error.is_some()).count();
     if cli.json {
@@ -284,12 +402,21 @@ fn main() -> ExitCode {
                         0.0
                     };
                     let note = if r.changed { "" } else { " (unchanged)" };
+                    let larger = if r.larger_than_input {
+                        " (larger than the input)"
+                    } else {
+                        ""
+                    };
+                    let dest = match &r.output {
+                        Some(o) if *o != r.path => format!(" => {o}"),
+                        _ => String::new(),
+                    };
                     println!(
-                        "{}: {} -> {} (-{:.1}%){note}",
+                        "{}{dest}: {} -> {} ({:+.1}%){note}{larger}",
                         r.path,
                         human(r.in_bytes),
                         human(r.out_bytes),
-                        pct
+                        -pct
                     );
                 }
             }

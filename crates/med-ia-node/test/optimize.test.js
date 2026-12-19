@@ -66,8 +66,8 @@ test('optimizeSync matches optimize', async () => {
 
 test('bad input and bad options reject with a message', async () => {
   await assert.rejects(optimize(Buffer.from('not an image'), {}), /unsupported|decode/i)
-  assert.throws(() => optimize(fx('ui.png'), { level: 3 }), /level/)
-  assert.throws(() => optimize(fx('ui.png'), { level: 500 }), /level/)
+  await assert.rejects(optimize(fx('ui.png'), { level: 3 }), /level/)
+  await assert.rejects(optimize(fx('ui.png'), { level: 500 }), /level/)
   assert.throws(() => optimizeSync(fx('ui.png'), { level: 0 }), /level/)
 })
 
@@ -80,4 +80,55 @@ test('many calls run concurrently without blocking the event loop', async () => 
   assert.equal(results.length, 8)
   assert.ok(results.every((r) => r.data.equals(results[0].data)))
   assert.ok(ticks > 0, 'event loop was blocked')
+})
+
+test('type converts and the case does not matter', async () => {
+  const input = fx('ui.png')
+  for (const [type, format] of [['WEBP', 'webp'], ['Jpeg', 'jpeg'], ['jpg', 'jpeg'], ['png', 'png'], ['gif', 'gif']]) {
+    const out = await optimize(input, { type })
+    assert.equal(out.format, format, type)
+    assert.equal(out.changed, true)
+  }
+  await assert.rejects(optimize(input, { type: 'bmp' }), /type/)
+})
+
+test('type auto picks the smallest, never more than the input', async () => {
+  const input = fx('ui.png')
+  const out = await optimize(input, { type: 'auto' })
+  assert.ok(out.data.length < input.length / 2)
+  assert.notEqual(out.format, undefined)
+})
+
+test('explicit type can be larger than the input and says so', async () => {
+  const out = await optimize(fx('photo-q75.jpg'), { type: 'png' })
+  assert.equal(out.format, 'png')
+  assert.equal(out.largerThanInput, true)
+})
+
+test('size accepts presets, WxH strings and objects', async () => {
+  const input = fx('photo-q92.jpg') // 1024x768
+  const a = await optimize(input, { size: 'hd' })
+  assert.deepEqual([a.width, a.height], [960, 720])
+  const b = await optimize(input, { size: '500x500' })
+  assert.deepEqual([b.width, b.height], [500, 375])
+  const c = await optimize(input, { size: { width: 400, height: 400 } })
+  assert.deepEqual([c.width, c.height], [400, 300])
+  const d = await optimize(input, { size: '4k' }) // already inside: untouched
+  assert.deepEqual([d.width, d.height], [1024, 768])
+  await assert.rejects(optimize(input, { size: 'huge' }), /size/)
+  await assert.rejects(optimize(input, { size: { width: 0, height: 10 } }), /size/)
+})
+
+test('size and type together, with a background for JPEG', async () => {
+  const out = await optimize(fx('logo-alpha.png'), { type: 'jpeg', size: '100x100', background: '#000000' })
+  assert.equal(out.format, 'jpeg')
+  assert.deepEqual([out.width, out.height], [100, 100])
+  await assert.rejects(optimize(fx('logo-alpha.png'), { background: 'red' }), /colour/)
+})
+
+test('maxInputPixels rejects and 0 disables the check', async () => {
+  const input = fx('photo-q92.jpg')
+  await assert.rejects(optimize(input, { maxInputPixels: 1000 }), /limit/)
+  const out = await optimize(input, { maxInputPixels: 0 })
+  assert.ok(out.data.length > 0)
 })

@@ -6,11 +6,15 @@ recorded in the "Calibration log" at the end of this file.
 
 ## Principles
 
-1. **Keep the input format.** JPEG in, JPEG out. PNG in, PNG out.
+1. **Keep the input format by default.** JPEG in, JPEG out. PNG in, PNG out.
+   A different format is only produced when the caller asks for it (`target`).
 2. **Lossless first.** A lossless pass always runs. A lossy pass runs only when
    it is allowed and only while it stays above the quality target.
-3. **Never larger.** If the best candidate is not smaller than the input, the
-   input bytes are returned and `changed = false`.
+3. **Never larger by default.** If the best candidate is not smaller than the
+   input, the input bytes are returned and `changed = false`. This applies when
+   format and size are kept, and to `auto`. When a format or size is requested
+   explicitly, the caller gets what they asked for even if it is larger, and
+   `larger_than_input` says so.
 4. **One control.** `Level` (5..=100) is the only quality knob. Higher is
    stronger compression.
 5. **Animation is kept.** Frame count may shrink, total duration may not.
@@ -95,14 +99,84 @@ Lossy WebP (and any other input that is not animated) is re-encoded with
 libwebp lossy, binary-searching quality in 30..=95 for SSIM >= target.
 Lossless WebP and animated WebP are returned unchanged **[calibrate]**.
 
+## Output type (`target`)
+
+`Keep` (default), a format (`jpeg`, `png`, `webp`, `gif`; case-insensitive,
+`jpg` is accepted), or `auto`.
+
+- Pixels are decoded (orientation applied), optionally resized, then encoded by
+  the target format's encoder under the same quality target as above. For an
+  explicit format a result is always produced: when no lossy setting reaches
+  the target, the encoder's best setting is used, or a lossless result where the
+  format has one (PNG, WebP).
+- **JPEG output** has no alpha. Transparency is flattened onto `background`
+  (default white) before encoding, and quality is measured against the
+  flattened image.
+- **GIF output** keeps 1-bit transparency only (alpha >= 128 is opaque).
+- **PNG and WebP** keep alpha. Each is a lossless candidate plus, unless
+  `lossless_only`, a lossy or palette one found by search; the smaller wins.
+- **Animated input** (several-frame GIF, APNG, animated WebP) cannot be
+  converted to another format: that is an error. It can stay in its own format;
+  an animated GIF can also be resized, an APNG or animated WebP cannot.
+- **`auto`** tries every sensible candidate and returns the smallest, the input
+  included, so it never returns more than the input unless a size was requested.
+  Candidates: the input format's own optimiser (when the size is unchanged),
+  lossy/lossless WebP, PNG (not offered for a JPEG source: always larger), JPEG
+  (only when there is no transparency), and GIF for a GIF source. It costs more
+  CPU than a fixed type. Animated images are only optimised in place.
+- Any re-encode (conversion or resize) drops metadata. EXIF orientation is
+  applied to the pixels first.
+
+## Size (`max_size`)
+
+A bounding box: `hd` 1280x720, `fhd` 1920x1080, `2k` 2560x1440 (QHD, not the
+2048-pixel cinema 2K), `4k` 3840x2160, or `WIDTHxHEIGHT`.
+
+- The image is scaled down, keeping its aspect ratio, until it fits. It is never
+  enlarged, and an image that already fits is not resized at all.
+- The box ignores orientation: its long side is compared with the image's long
+  side and its short side with the short side. So 2160x3840 into `fhd` becomes
+  1080x1920, not 1215x2160.
+- EXIF orientation is applied before the box is evaluated.
+- Scaling uses Lanczos3 on alpha-weighted colours so transparent edges get no
+  halos.
+- The quality target is measured against the *resized* image. Resizing is the
+  caller's explicit decision, not a quality loss.
+- The lossless JPEG path (Huffman only) is not available after a resize: pixels
+  have changed.
+- An animated GIF is resized frame by frame. Frame count may still shrink but
+  total duration is unchanged.
+
+## Colour profiles
+
+Re-encoding drops an embedded ICC profile. That changes nothing visible for
+sRGB and shifts colours for anything else (Display P3, Adobe RGB). A profile is
+treated as sRGB when it is an RGB profile that names itself "sRGB". If a
+re-encode would drop any other profile, `optimize` fails with a colour-profile
+error unless `strip_metadata` is set, which is the caller's consent to the
+shift. `auto` quietly skips conversions in that situation and keeps the input
+format. The check is a heuristic on the profile text, not a colour-management
+engine.
+
+## Limits
+
+`max_input_pixels` (default 100 million; for a GIF, pixels summed over frames)
+makes `optimize` refuse oversized inputs before decoding them, so a hostile or
+accidental huge image cannot exhaust memory. `lossless_only` cannot be combined
+with a size, nor with conversion to JPEG or GIF (both change pixels).
+
 ## Options
 
 | Option | Default | Meaning |
 |---|---|---|
 | `level` | 30 | Quality target, see above |
 | `lossless_only` | false | Never change a pixel |
-| `strip_metadata` | false | Drop EXIF, ICC, text chunks |
+| `strip_metadata` | false | Drop EXIF, ICC, text chunks; consent to a colour-profile shift |
 | `keep_if_larger` | true | Guard from principle 3. Turning it off is for tests |
+| `target` | keep | Output format, see above |
+| `max_size` | none | Bounding box, see above |
+| `background` | `#ffffff` | Flatten colour for JPEG output |
+| `max_input_pixels` | 100 000 000 | Refuse larger inputs |
 
 ## Calibration log
 
@@ -163,3 +237,31 @@ operating point. Part of sharp's size advantage is the format change itself
 smaller. sharp takes 20 to 60 ms per file; med-ia takes 100 to 650 ms
 (PNG palette search is the slow part). Whether SSIM 0.98 is the right target
 is exactly what real-image review must decide.
+
+### 2026-12-19, conversion and resize, like-for-like with sharp
+
+`bench/vs-sharp.js` now runs med-ia with `{ type: 'webp', size: '4k' }`, the
+same output type and box as the sharp pipeline. Level 30, synthetic fixtures.
+
+| File | in | med-ia webp (SSIM) | sharp webp q80 (SSIM) |
+|---|---:|---:|---:|
+| photo-q92.jpg | 199 346 | 200 700 (0.981) | 55 216 (0.895) |
+| photo-q75.jpg | 72 371 | 72 074 (0.980) | 25 992 (0.941) |
+| ui.png | 28 088 | 2 968 (1.000) | 24 096 (0.996) |
+| logo-alpha.png | 29 082 | 3 776 (1.000) | 5 172 (0.991) |
+| ui-q90.webp | 28 722 | 19 354 (0.993) | 24 520 (0.997) |
+
+Findings:
+
+- On the two synthetic photographs, lossy WebP never reached SSIM 0.98 even at
+  quality 95, so the search fell back to the lossless candidate. The fixtures
+  are smooth fields plus per-pixel noise, which is the worst case for lossy
+  coding, so this says little about real photographs. It does show the policy
+  working as written: lossy only when the target is met.
+- On flat graphics and transparent logos, med-ia's WebP is 2 to 8 times smaller
+  than sharp's, and lossless.
+- sharp is 5 to 20 times faster (65 to 130 ms against 150 to 1300 ms) because
+  it makes one encode where we search.
+- Animated GIF to WebP is refused (animation would be lost), while sharp
+  silently returns the first frame.
+- Still not measured: real photographs, 4K inputs, visual review.

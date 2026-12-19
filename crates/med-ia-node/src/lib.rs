@@ -2,7 +2,7 @@
 //! converts types and runs the slow calls on the libuv thread pool so the
 //! event loop is never blocked.
 
-use napi::bindgen_prelude::{AsyncTask, Buffer};
+use napi::bindgen_prelude::{AsyncTask, Buffer, Either};
 use napi::{Env, Error, Result, Task};
 use napi_derive::napi;
 
@@ -13,8 +13,31 @@ pub struct OptimizeOptions {
     pub level: Option<u32>,
     /// Never change a pixel.
     pub lossless_only: Option<bool>,
-    /// Drop EXIF, ICC profiles and text chunks.
+    /// Drop EXIF, ICC profiles and text chunks. Also accepts that a non-sRGB
+    /// colour profile is lost when the image is re-encoded.
     pub strip_metadata: Option<bool>,
+    /// Output format: "jpeg" (or "jpg"), "png", "webp", "gif", or "auto" for
+    /// the smallest. Case does not matter. Default: keep the input format.
+    #[napi(js_name = "type")]
+    pub target: Option<String>,
+    /// Scale down to fit a box, keeping the aspect ratio and never enlarging:
+    /// "hd" (1280x720), "fhd" (1920x1080), "2k" (2560x1440), "4k" (3840x2160),
+    /// "WIDTHxHEIGHT", or `{ width, height }`. The box ignores orientation, so
+    /// portrait images are not squeezed into a landscape box.
+    pub size: Option<Either<String, SizeBox>>,
+    /// Colour that transparency is flattened onto when the output is JPEG,
+    /// as "#rrggbb". Default "#ffffff".
+    pub background: Option<String>,
+    /// Refuse images with more pixels than this. 0 turns the check off.
+    /// Default 100 million.
+    pub max_input_pixels: Option<f64>,
+}
+
+/// A bounding box in pixels.
+#[napi(object)]
+pub struct SizeBox {
+    pub width: u32,
+    pub height: u32,
 }
 
 /// What `optimize` returns.
@@ -30,8 +53,11 @@ pub struct OptimizeResult {
     pub height: u32,
     /// False when the input was returned as is.
     pub changed: bool,
-    /// Quality score (SSIM, 0 to 1) against the input. 1 when lossless.
+    /// Quality score (SSIM, 0 to 1) against the (resized) input. 1 when lossless.
     pub ssim: f64,
+    /// True when a format or size was requested and the result is not smaller
+    /// than the input.
+    pub larger_than_input: bool,
 }
 
 fn to_options(o: Option<OptimizeOptions>) -> Result<med_ia::Options> {
@@ -44,6 +70,22 @@ fn to_options(o: Option<OptimizeOptions>) -> Result<med_ia::Options> {
         }
         opts.lossless_only = o.lossless_only.unwrap_or(false);
         opts.strip_metadata = o.strip_metadata.unwrap_or(false);
+        let bad = |e: med_ia::Error| Error::from_reason(e.to_string());
+        if let Some(t) = o.target {
+            opts.target = t.parse().map_err(bad)?;
+        }
+        if let Some(size) = o.size {
+            opts.max_size = Some(match size {
+                Either::A(text) => text.parse().map_err(bad)?,
+                Either::B(b) => med_ia::Size::new(b.width, b.height).map_err(bad)?,
+            });
+        }
+        if let Some(c) = o.background {
+            opts.background = med_ia::parse_color(&c).map_err(bad)?;
+        }
+        if let Some(n) = o.max_input_pixels {
+            opts.max_input_pixels = if n <= 0.0 { None } else { Some(n as u64) };
+        }
     }
     Ok(opts)
 }
@@ -65,6 +107,7 @@ fn convert(out: med_ia::Output) -> OptimizeResult {
         height: out.height,
         changed: out.changed,
         ssim: out.ssim,
+        larger_than_input: out.larger_than_input,
     }
 }
 
@@ -79,7 +122,9 @@ pub fn optimize_sync(input: Buffer, options: Option<OptimizeOptions>) -> Result<
 
 pub struct OptimizeTask {
     input: Vec<u8>,
-    opts: med_ia::Options,
+    /// Option errors are kept here so they reject the promise like any other
+    /// failure, instead of throwing before a promise exists.
+    opts: Result<med_ia::Options>,
 }
 
 impl Task for OptimizeTask {
@@ -87,7 +132,11 @@ impl Task for OptimizeTask {
     type JsValue = OptimizeResult;
 
     fn compute(&mut self) -> Result<Self::Output> {
-        med_ia::optimize(&self.input, &self.opts).map_err(|e| Error::from_reason(e.to_string()))
+        let opts = match &self.opts {
+            Ok(o) => o,
+            Err(e) => return Err(Error::from_reason(e.reason.clone())),
+        };
+        med_ia::optimize(&self.input, opts).map_err(|e| Error::from_reason(e.to_string()))
     }
 
     fn resolve(&mut self, _env: Env, output: Self::Output) -> Result<Self::JsValue> {
@@ -97,15 +146,11 @@ impl Task for OptimizeTask {
 
 /// Optimise an image on the thread pool. Resolves to an `OptimizeResult`.
 #[napi(ts_return_type = "Promise<OptimizeResult>")]
-pub fn optimize(
-    input: Buffer,
-    options: Option<OptimizeOptions>,
-) -> Result<AsyncTask<OptimizeTask>> {
-    let opts = to_options(options)?;
-    Ok(AsyncTask::new(OptimizeTask {
+pub fn optimize(input: Buffer, options: Option<OptimizeOptions>) -> AsyncTask<OptimizeTask> {
+    AsyncTask::new(OptimizeTask {
         input: input.to_vec(),
-        opts,
-    }))
+        opts: to_options(options),
+    })
 }
 
 /// Quality score (SSIM, 0 to 1) of `candidate` against `reference`.

@@ -21,8 +21,33 @@ export interface OptimizeOptions {
   level?: number
   /** Never change a pixel. */
   losslessOnly?: boolean
-  /** Drop EXIF, ICC profiles and text chunks. */
+  /**
+   * Drop EXIF, ICC profiles and text chunks. Also accepts that a non-sRGB
+   * colour profile is lost when the image is re-encoded.
+   */
   stripMetadata?: boolean
+  /**
+   * Output format: "jpeg" (or "jpg"), "png", "webp", "gif", or "auto" for
+   * the smallest. Case does not matter. Default: keep the input format.
+   */
+  type?: string
+  /**
+   * Scale down to fit a box, keeping the aspect ratio and never enlarging:
+   * "hd" (1280x720), "fhd" (1920x1080), "2k" (2560x1440), "4k" (3840x2160),
+   * "WIDTHxHEIGHT", or `{ width, height }`. The box ignores orientation, so
+   * portrait images are not squeezed into a landscape box.
+   */
+  size?: string | SizeBox
+  /**
+   * Colour that transparency is flattened onto when the output is JPEG,
+   * as "#rrggbb". Default "#ffffff".
+   */
+  background?: string
+  /**
+   * Refuse images with more pixels than this. 0 turns the check off.
+   * Default 100 million.
+   */
+  maxInputPixels?: number
 }
 
 /** What `optimize` returns. */
@@ -37,9 +62,20 @@ export interface OptimizeResult {
   height: number
   /** False when the input was returned as is. */
   changed: boolean
-  /** Quality score (SSIM, 0 to 1) against the input. 1 when lossless. */
+  /** Quality score (SSIM, 0 to 1) against the (resized) input. 1 when lossless. */
   ssim: number
+  /**
+   * True when a format or size was requested and the result is not smaller
+   * than the input.
+   */
+  largerThanInput: boolean
 }
 
 /** Optimise an image, blocking the calling thread. Prefer `optimize`. */
 export declare function optimizeSync(input: Buffer, options?: OptimizeOptions | undefined | null): OptimizeResult
+
+/** A bounding box in pixels. */
+export interface SizeBox {
+  width: number
+  height: number
+}

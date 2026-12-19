@@ -159,3 +159,151 @@ fn invalid_level_and_config_precedence() {
         Some(2)
     );
 }
+
+fn dims(path: &std::path::Path) -> (u32, u32) {
+    image::image_dimensions(path).unwrap()
+}
+
+#[test]
+fn type_conversion_writes_a_new_file_and_keeps_the_original() {
+    let d = tmp("convert");
+    let png = fx::encode_png(&fx::ui_graphic(640, 360).into());
+    std::fs::write(d.join("a.png"), &png).unwrap();
+    let st = bin()
+        .args(["--type", "webp"])
+        .arg(d.join("a.png"))
+        .status()
+        .unwrap();
+    assert!(st.success());
+    assert_eq!(
+        std::fs::read(d.join("a.png")).unwrap(),
+        png,
+        "original must stay"
+    );
+    let webp = std::fs::read(d.join("a.webp")).unwrap();
+    assert_eq!(&webp[8..12], b"WEBP");
+}
+
+#[test]
+fn remove_original_deletes_it_only_after_a_conversion() {
+    let d = tmp("remove");
+    let png = fx::encode_png(&fx::ui_graphic(640, 360).into());
+    std::fs::write(d.join("a.png"), &png).unwrap();
+    std::fs::write(d.join("b.png"), &png).unwrap();
+    let st = bin()
+        .args(["-t", "webp", "--remove-original"])
+        .arg(d.join("a.png"))
+        .status()
+        .unwrap();
+    assert!(st.success());
+    assert!(!d.join("a.png").exists() && d.join("a.webp").exists());
+    // Same format: --remove-original must not delete the file it just rewrote.
+    let st = bin()
+        .arg("--remove-original")
+        .arg(d.join("b.png"))
+        .status()
+        .unwrap();
+    assert!(st.success());
+    assert!(d.join("b.png").exists());
+}
+
+#[test]
+fn existing_destination_is_not_overwritten_without_the_flag() {
+    let d = tmp("collide");
+    let png = fx::encode_png(&fx::ui_graphic(320, 180).into());
+    std::fs::write(d.join("a.png"), &png).unwrap();
+    std::fs::write(d.join("a.webp"), b"precious").unwrap();
+    let out = bin()
+        .args(["-t", "webp"])
+        .arg(d.join("a.png"))
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(std::fs::read(d.join("a.webp")).unwrap(), b"precious");
+    let st = bin()
+        .args(["-t", "webp", "--overwrite"])
+        .arg(d.join("a.png"))
+        .status()
+        .unwrap();
+    assert!(st.success());
+    assert_ne!(std::fs::read(d.join("a.webp")).unwrap(), b"precious");
+}
+
+#[test]
+fn size_scales_and_output_dir_gets_the_new_extension() {
+    let d = tmp("size");
+    let jpeg = fx::encode_jpeg(&fx::photo_like(2400, 1350, 5), 85);
+    std::fs::create_dir_all(d.join("in")).unwrap();
+    std::fs::write(d.join("in/p.jpg"), &jpeg).unwrap();
+    let st = bin()
+        .args(["-r", "-s", "fhd", "-t", "png", "-o"])
+        .arg(d.join("out"))
+        .arg(d.join("in"))
+        .status()
+        .unwrap();
+    assert!(st.success());
+    assert_eq!(dims(&d.join("out/p.png")), (1920, 1080));
+    assert!(!d.join("out/p.jpg").exists());
+}
+
+#[test]
+fn json_reports_output_format_size_and_larger_flag() {
+    let d = tmp("jsonconv");
+    let jpeg = fx::encode_jpeg(&fx::photo_like(256, 192, 9), 60);
+    std::fs::write(d.join("a.jpg"), &jpeg).unwrap();
+    let out = bin()
+        .args(["--json", "--dry-run", "-t", "png"])
+        .arg(d.join("a.jpg"))
+        .output()
+        .unwrap();
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v[0]["format"], "png");
+    assert_eq!(v[0]["width"], 256);
+    assert_eq!(v[0]["larger_than_input"], true);
+    assert!(v[0]["output"].as_str().unwrap().ends_with("a.png"));
+    assert!(!d.join("a.png").exists(), "dry run must not write");
+}
+
+#[test]
+fn bad_type_size_colour_and_flag_combination_are_usage_errors() {
+    let d = tmp("usage");
+    let f = d.join("a.jpg");
+    std::fs::write(&f, fx::encode_jpeg(&fx::photo_like(64, 64, 1), 80)).unwrap();
+    for args in [
+        vec!["-t", "bmp"],
+        vec!["-s", "huge"],
+        vec!["-s", "0x10"],
+        vec!["--background", "red"],
+        vec!["--remove-original", "-o", "/tmp/x"],
+    ] {
+        let st = bin().args(&args).arg(&f).status().unwrap();
+        assert_eq!(st.code(), Some(2), "{args:?}");
+    }
+}
+
+#[test]
+fn type_and_size_can_come_from_the_config_file() {
+    let d = tmp("cfgconv");
+    let f = d.join("p.jpg");
+    std::fs::write(&f, fx::encode_jpeg(&fx::photo_like(1600, 900, 5), 85)).unwrap();
+    let cfg = d.join("c.toml");
+    std::fs::write(&cfg, "type = \"webp\"\nsize = \"hd\"\n").unwrap();
+    let st = bin().arg("--config").arg(&cfg).arg(&f).status().unwrap();
+    assert!(st.success());
+    assert_eq!(dims(&d.join("p.webp")), (1280, 720));
+}
+
+#[test]
+fn stdin_conversion_goes_to_stdout() {
+    let png = fx::encode_png(&fx::ui_graphic(320, 180).into());
+    let mut child = bin()
+        .args(["-", "-t", "webp"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(&png).unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success());
+    assert_eq!(&out.stdout[8..12], b"WEBP");
+}

@@ -282,7 +282,7 @@ fn animated_gif_resizes_frame_by_frame_and_keeps_duration() {
         n += 1;
         total += u32::from(f.delay);
     }
-    assert!(n >= 1 && n <= 8);
+    assert!((1..=8).contains(&n));
     assert_eq!(total, 8 * 6, "total duration must not change");
 }
 

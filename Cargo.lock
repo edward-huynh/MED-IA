@@ -568,6 +568,7 @@ name = "med-ia-cli"
 version = "0.0.1"
 dependencies = [
  "clap",
+ "image",
  "med-ia",
  "med-ia-fixtures",
  "rayon",

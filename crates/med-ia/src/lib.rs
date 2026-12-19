@@ -1,15 +1,21 @@
 //! med-ia: image compression library for JPEG, PNG, GIF and WebP.
 //!
-//! The entry point is [`optimize`]. It keeps the input format, never returns
-//! a larger file (unless [`Options::keep_if_larger`] is turned off) and drives
-//! every lossy decision from a quality target derived from [`Level`]. See
-//! `docs/policy.md` for the full policy.
+//! The entry point is [`optimize`]. By default it keeps the input format and
+//! size and never returns a larger file (unless [`Options::keep_if_larger`] is
+//! turned off). [`Options::target`] converts and [`Options::max_size`] scales
+//! down. Every lossy decision comes from a quality target derived from
+//! [`Level`]. See `docs/policy.md` for the full policy.
 //!
 //! ```no_run
 //! use med_ia::{optimize, Level, Options};
 //!
 //! let input = std::fs::read("photo.jpg")?;
-//! let opts = Options { level: Level::new(40)?, ..Options::default() };
+//! let opts = Options {
+//!     level: Level::new(40)?,
+//!     target: "webp".parse()?,          // default: keep the input format
+//!     max_size: Some("fhd".parse()?),   // default: keep the size
+//!     ..Options::default()
+//! };
 //! let out = optimize(&input, &opts)?;
 //! println!("{} -> {} bytes", input.len(), out.bytes.len());
 //! # Ok::<(), Box<dyn std::error::Error>>(())

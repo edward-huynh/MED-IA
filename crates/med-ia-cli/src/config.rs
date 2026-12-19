@@ -12,6 +12,13 @@ pub struct Config {
     pub level: Option<u8>,
     pub lossless_only: Option<bool>,
     pub strip_metadata: Option<bool>,
+    /// jpeg, png, webp, gif or auto.
+    #[serde(rename = "type")]
+    pub target: Option<String>,
+    /// hd, fhd, 2k, 4k or WIDTHxHEIGHT.
+    pub size: Option<String>,
+    /// #rrggbb, used when flattening transparency for JPEG.
+    pub background: Option<String>,
 }
 
 pub fn default_path() -> Option<PathBuf> {

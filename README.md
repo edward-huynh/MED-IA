@@ -2,8 +2,10 @@
 
 Image compression for JPEG, PNG, GIF and WebP, written in Rust.
 
-- Keeps the input format. JPEG in, JPEG out.
-- Never returns a file larger than the input.
+- Keeps the input format by default. JPEG in, JPEG out. Optionally converts
+  (`type`) and scales down to a box (`size`).
+- Never returns a file larger than the input, unless you ask for a specific
+  format or size.
 - One control, `level` (5 to 100), drives every lossy decision through a
   quality target measured with SSIM. See [docs/policy.md](docs/policy.md).
 - Keeps animation in GIFs.
@@ -21,6 +23,10 @@ cargo run --release -p med-ia-cli -- photo.jpg                # replace in place
 cargo run --release -p med-ia-cli -- -l 60 -r -o out/ images/ # a directory tree
 cargo run --release -p med-ia-cli -- --json --dry-run a.png   # report only
 cat a.png | cargo run --release -p med-ia-cli -- - > b.png
+# convert and scale: Full HD WebP copies in out/, originals untouched
+cargo run --release -p med-ia-cli -- --type webp --size fhd -r -o out/ photos/
+# convert in place: writes a.webp next to a.png; add --remove-original to delete a.png
+cargo run --release -p med-ia-cli -- -t webp a.png
 ```
 
 Rust:
@@ -29,9 +35,15 @@ Rust:
 use med_ia::{optimize, Level, Options};
 
 let input = std::fs::read("photo.jpg")?;
-let opts = Options { level: Level::new(40)?, ..Options::default() };
+let opts = Options {
+    level: Level::new(40)?,
+    target: "webp".parse()?,   // or Target::Keep (default), Target::Smallest
+    max_size: Some("fhd".parse()?),
+    ..Options::default()
+};
 let out = optimize(&input, &opts)?;
-// out.bytes, out.format, out.width, out.height, out.changed, out.ssim
+// out.bytes, out.format, out.width, out.height, out.changed, out.ssim,
+// out.larger_than_input
 ```
 
 ## Layout
