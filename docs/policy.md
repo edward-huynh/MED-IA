@@ -447,3 +447,50 @@ Reading:
   bisecting) could cut the encodes to three or four. Not done.
 - One 30-megapixel photo was resized to 3840x2560 by both; the SSIM column is
   not comparable there because the size changed.
+
+### 2026-12-19, against the Clop app (black box) on the 24 real images
+
+Clop 's own command line (`ClopCLI optimise`, the copy bundled in the installed
+app) was run on copies of the files, once with default settings and once with
+`--aggressive`. Only its output files were examined; no source or binary
+internals were read, as `docs/provenance.md` requires. Every score below, for
+every tool, is computed by this project's metric, which med-ia optimises
+directly, so it favours med-ia somewhat. `med-ia-bench --against` produced the
+table.
+
+| Mode | Output | Saved | Mean SSIM | Block p5 |
+|---|---:|---:|---:|---:|
+| Clop, default | 8.54 MB | 23.7% | 0.9967 | 0.9916 |
+| Clop, `--aggressive` | 4.19 MB | 62.6% | 0.9773 | 0.9423 |
+| med-ia level 30 | 5.66 MB | 49.5% | 0.9853 | 0.9634 |
+| med-ia level 60 | 4.60 MB | 58.9% | 0.9728 | 0.9390 |
+
+By format (same runs):
+
+| | JPEG, 18 files, 6.04 MB | PNG, 5 files, 5.13 MB |
+|---|---|---|
+| Clop default | 43.9% saved, SSIM 0.9955 | 0.0%, unchanged |
+| Clop aggressive | 65.5%, SSIM 0.9765, p5 0.9385 | 59.4%, SSIM 0.9758, p5 0.9441 |
+| med-ia level 30 | 55.9%, SSIM 0.9837, p5 0.9593 | 41.9%, SSIM 0.9892, p5 0.9754 |
+| med-ia level 60 | 70.0%, SSIM 0.9699, p5 0.9331 | 46.0%, SSIM 0.9791, p5 0.9525 |
+
+Reading:
+
+- **Clop's default mode barely touches these files**: 18 of 24 came back
+  byte-identical, including every PNG. It is a conservative mode, not
+  comparable to med-ia's default. The fair pairing is `--aggressive`.
+- **JPEG**: Clop aggressive and med-ia are close. Interpolating med-ia between
+  levels 30 and 60 to the same mean SSIM (0.9765) gives about 63% saved against
+  Clop's 65.5%, so Clop is about two points better on size, while med-ia's
+  block-level worst-case scores are slightly higher (about 0.947 against 0.9385).
+  Within what this one set and this metric can show, it is a tie.
+- **PNG**: Clop aggressive saves much more (59% against 42%) by reducing to a
+  palette, and it shows. At 3x zoom its output turns a dark face grey-green with
+  speckle and breaks an orange gradient into dithered patches (worst block colour
+  error 4.1 and 4.5; the same two files that led to the palette banding guard).
+  med-ia keeps those two clean (one lossless, one with a faint grey cast) and
+  pays for it in size. Which trade-off a display wall wants is a judgement call;
+  the numbers only show where the cost lands.
+- Not compared: speed, video, PDF, Clop's other modes (`--adaptive-optimisation`,
+  downscale, convert), and anything about files from a different source than
+  this one folder.

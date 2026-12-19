@@ -2,6 +2,10 @@
 //! pngquant / jpegoptim / gifsicle binaries run as black boxes.
 //!
 //! usage: med-ia-bench [--big] [--dir PATH] [--reference] [--detail] [--levels 5,30,60,100]
+//!                     [--against LABEL=DIR ...]
+//!
+//! `--against` scores files another tool produced: DIR holds one output per
+//! input, with the same file name. Output goes in the --detail table format.
 
 use std::io::Write;
 use std::process::{Command, Stdio};
@@ -52,6 +56,7 @@ fn main() {
     let mut big = false;
     let mut reference = false;
     let mut detail = false;
+    let mut against: Vec<(String, String)> = Vec::new();
     let mut dir: Option<String> = None;
     let mut levels = vec![5u8, 30, 60, 100];
     let mut i = 0;
@@ -60,6 +65,12 @@ fn main() {
             "--big" => big = true,
             "--reference" => reference = true,
             "--detail" => detail = true,
+            "--against" => {
+                i += 1;
+                let (label, path) = args[i].split_once('=').expect("--against LABEL=DIR");
+                against.push((label.to_string(), path.to_string()));
+                detail = true;
+            }
             "--dir" => {
                 i += 1;
                 dir = args.get(i).cloned();
@@ -156,6 +167,22 @@ fn main() {
                     inp.name,
                     inp.bytes.len()
                 ),
+            }
+        }
+        for (label, dir) in &against {
+            let path = std::path::Path::new(dir).join(&inp.name);
+            match std::fs::read(&path) {
+                Ok(out) => {
+                    let saved = 100.0 * (1.0 - out.len() as f64 / inp.bytes.len() as f64);
+                    match compare_detailed(&inp.bytes, &out) {
+                        Ok(q) => println!(
+                            "| {} | {label} | {:.1}% | {:.4} | {:.4} | {:.4} at {},{} | {:.2} | {:.2} |",
+                            inp.name, saved, q.mean, q.block_p5, q.block_min, q.worst_at.0, q.worst_at.1, q.chroma_p95, q.chroma_max
+                        ),
+                        Err(e) => println!("| {} | {label} | error: {e} | | | | | |", inp.name),
+                    }
+                }
+                Err(_) => println!("| {} | {label} | missing | | | | | |", inp.name),
             }
         }
         if reference && !detail {
