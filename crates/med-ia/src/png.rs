@@ -144,8 +144,9 @@ pub(crate) fn encode_raster(reference: &Raster, opts: &Options) -> Option<Candid
 pub(crate) fn optimize(input: &[u8], reference: &Raster, opts: &Options) -> Result<Option<Png>> {
     let mut best = lossless(input, reference, opts).map(|bytes| Png { bytes, ssim: 1.0 });
 
-    let icc = chunk_types(input).iter().any(|c| c == b"iCCP");
-    if !opts.lossless_only && !(icc && !opts.strip_metadata) {
+    let icc_blocks =
+        !opts.strip_metadata && crate::icc::would_shift_colours(input, crate::format::Format::Png);
+    if !opts.lossless_only && !icc_blocks {
         if let Some(c) = palette_search(reference, opts) {
             if best.as_ref().is_none_or(|b| c.bytes.len() < b.bytes.len()) {
                 best = Some(Png {

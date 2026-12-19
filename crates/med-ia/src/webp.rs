@@ -37,8 +37,10 @@ pub(crate) fn kind(data: &[u8]) -> (Kind, bool) {
 }
 
 pub(crate) fn optimize(input: &[u8], reference: &Raster, opts: &Options) -> Option<(Vec<u8>, f64)> {
-    let (k, icc) = kind(input);
-    if k != Kind::Lossy || opts.lossless_only || (icc && !opts.strip_metadata) {
+    let (k, _) = kind(input);
+    let icc_blocks =
+        !opts.strip_metadata && crate::icc::would_shift_colours(input, crate::format::Format::Webp);
+    if k != Kind::Lossy || opts.lossless_only || icc_blocks {
         return None;
     }
     let qualities: Vec<u8> = (30..=95).collect();

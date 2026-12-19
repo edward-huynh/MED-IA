@@ -15,23 +15,6 @@ pub(crate) struct Jpeg {
     pub ssim: f64,
 }
 
-/// True when an APP2 ICC_PROFILE segment is present.
-pub(crate) fn has_icc(data: &[u8]) -> bool {
-    let mut i = 2;
-    while i + 4 <= data.len() && data[i] == 0xFF {
-        let marker = data[i + 1];
-        if marker == 0xDA || marker == 0xD9 {
-            break;
-        }
-        let len = usize::from(u16::from_be_bytes([data[i + 2], data[i + 3]]));
-        if marker == 0xE2 && data[i + 4..].starts_with(b"ICC_PROFILE\0") {
-            return true;
-        }
-        i += 2 + len;
-    }
-    false
-}
-
 fn transform_op(orientation: u8) -> Option<TransformOp> {
     match orientation {
         2 => Some(TransformOp::Hflip),
@@ -106,7 +89,8 @@ pub(crate) fn optimize(
     let mut best: Option<Jpeg> = lossless(input, reference, orientation, opts);
 
     let header = turbojpeg::read_header(input).map_err(|e| Error::Decode(e.to_string()))?;
-    let icc_blocks_lossy = has_icc(input) && !opts.strip_metadata;
+    let icc_blocks_lossy =
+        !opts.strip_metadata && crate::icc::would_shift_colours(input, crate::format::Format::Jpeg);
     if !opts.lossless_only && !icc_blocks_lossy && !reference.has_alpha() {
         let subsamp = if header.subsamp == Subsamp::Gray {
             Subsamp::Gray

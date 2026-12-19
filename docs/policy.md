@@ -150,13 +150,21 @@ A bounding box: `hd` 1280x720, `fhd` 1920x1080, `2k` 2560x1440 (QHD, not the
 ## Colour profiles
 
 Re-encoding drops an embedded ICC profile. That changes nothing visible for
-sRGB and shifts colours for anything else (Display P3, Adobe RGB). A profile is
-treated as sRGB when it is an RGB profile that names itself "sRGB". If a
-re-encode would drop any other profile, `optimize` fails with a colour-profile
-error unless `strip_metadata` is set, which is the caller's consent to the
-shift. `auto` quietly skips conversions in that situation and keeps the input
-format. The check is a heuristic on the profile text, not a colour-management
-engine.
+sRGB and shifts colours for anything else (Display P3, Adobe RGB). The check is
+structural, not by name: a profile counts as sRGB when it is an RGB profile
+whose red, green and blue colorants match sRGB's (within 0.003) and whose tone
+curves, evaluated at 0.5, are in the range gamma 2.0 to 2.4 excluded, roughly
+sRGB or a 2.2 gamma (0.19 to 0.24). Many tools write compact sRGB profiles that
+never contain the word "sRGB", so name matching was tried first and was wrong.
+Anything unparsable, wide-gamut, linear or with other curves is not sRGB.
+
+- Same format and size kept: lossy re-encoding is skipped only for a non-sRGB
+  profile (the lossless path still runs and keeps the profile).
+- Conversion or resize: a non-sRGB profile makes `optimize` fail with a
+  colour-profile error unless `strip_metadata` is set, which is the caller's
+  consent to the shift. `auto` quietly skips conversions in that situation and
+  keeps the input format.
+- An sRGB profile is dropped on re-encode; sRGB is what readers assume anyway.
 
 ## Limits
 
@@ -265,3 +273,38 @@ Findings:
 - Animated GIF to WebP is refused (animation would be lost), while sharp
   silently returns the first frame.
 - Still not measured: real photographs, 4K inputs, visual review.
+
+### 2026-12-19, 24 real images (a personal wallpaper folder, not committed)
+
+Eighteen JPEG, five PNG, one WebP, mostly 1920x1080, one 30-megapixel photo;
+11.19 MB in total. Run with `med-ia --json --dry-run`, so nothing was written.
+
+| Mode | Output | Saved | Lowest SSIM | Time (24 files, all cores) |
+|---|---:|---:|---:|---:|
+| level 5 | 8.78 MB | 21.6% | 0.995 | 5 s |
+| level 30 (default) | 5.00 MB | 55.3% | 0.980 | 5 s |
+| level 60 | 3.45 MB | 69.2% | 0.955 | 5 s |
+| level 100 | 2.82 MB | 74.8% | 0.906 | 5 s |
+| level 30, `lossless_only` | 10.69 MB | 4.5% | 1.000 | 1 s |
+| level 30, type `auto` | 3.24 MB | 71.0% | 0.980 | 26 s |
+| level 30, type `webp` | 3.43 MB | 69.4% | 0.980 | 22 s |
+| level 30, type `webp`, size `fhd` | 3.18 MB | 71.5% | 0.980 | 6 s |
+
+`auto` chose WebP for 19 files, JPEG for 4 and PNG for 1.
+
+**A bug this run found, now fixed:** six JPEGs came back unchanged (0% saved)
+while stock `jpegoptim` saved 53 to 85% on the same files. All six carried a
+small ICC profile. The same-format path refused lossy re-encoding for any ICC
+profile, and the "is it sRGB" test looked for the word "sRGB", which these
+compact profiles (456 and 536 bytes, written by common tools) do not contain,
+even though their colorants are exactly sRGB's. The check now reads the
+colorants and curves. After the fix those files saved 17 to 91% at SSIM about
+0.98. The synthetic fixtures had no such profile, which is why 63 passing tests
+missed it.
+
+Visual check, once: the file that shrank 91% (673 KB to 58 KB at level 30)
+looks identical to the original at the preview size I viewed. Banding in smooth
+gradients at 100% zoom was **not** inspected, and one image is not a review.
+
+Still not measured: PNG photographs at 4K, screenshots, animated GIFs from real
+content, review by the people who will watch the displays.
