@@ -1,0 +1,12 @@
+[package]
+name = "opt-media"
+description = "Image compression library: JPEG, PNG, GIF, WebP"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+# Not published until the policy and codecs are implemented.
+publish = false
+
+[dependencies]
