@@ -450,7 +450,7 @@ Reading:
 
 ### 2026-12-19, against the Clop app (black box) on the 24 real images
 
-Clop 's own command line (`ClopCLI optimise`, the copy bundled in the installed
+Clop's own command line (`ClopCLI optimise`, the copy bundled in the installed
 app) was run on copies of the files, once with default settings and once with
 `--aggressive`. Only its output files were examined; no source or binary
 internals were read, as `docs/provenance.md` requires. Every score below, for
