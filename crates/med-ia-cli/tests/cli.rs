@@ -307,3 +307,26 @@ fn stdin_conversion_goes_to_stdout() {
     assert!(out.status.success());
     assert_eq!(&out.stdout[8..12], b"WEBP");
 }
+
+#[test]
+fn a_tiny_pixel_budget_serialises_work_without_deadlock() {
+    let d = tmp("budget");
+    for i in 0..6 {
+        std::fs::write(
+            d.join(format!("{i}.jpg")),
+            fx::encode_jpeg(&fx::photo_like(300, 200, i), 90),
+        )
+        .unwrap();
+    }
+    // Each image (60 000 pixels) is bigger than the whole budget, so they run one at a time.
+    let out = bin()
+        .args(["--max-parallel-pixels", "1000", "--json", "--dry-run"])
+        .arg(&d)
+        .args(["-r"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v.as_array().unwrap().len(), 6);
+    assert!(v.as_array().unwrap().iter().all(|r| r["error"].is_null()));
+}

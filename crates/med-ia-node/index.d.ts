@@ -45,7 +45,7 @@ export interface OptimizeOptions {
   background?: string
   /**
    * Refuse images with more pixels than this. 0 turns the check off.
-   * Default 100 million.
+   * Default 50 million.
    */
   maxInputPixels?: number
 }

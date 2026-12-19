@@ -147,7 +147,7 @@ impl Default for Options {
             target: Target::Keep,
             max_size: None,
             background: [255, 255, 255],
-            max_input_pixels: Some(100_000_000),
+            max_input_pixels: Some(50_000_000),
         }
     }
 }

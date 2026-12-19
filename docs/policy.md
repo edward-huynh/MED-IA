@@ -168,10 +168,35 @@ Anything unparsable, wide-gamut, linear or with other curves is not sRGB.
 
 ## Limits
 
-`max_input_pixels` (default 100 million; for a GIF, pixels summed over frames)
+`max_input_pixels` (default 50 million; for a GIF, pixels summed over frames)
 makes `optimize` refuse oversized inputs before decoding them, so a hostile or
 accidental huge image cannot exhaust memory. `lossless_only` cannot be combined
 with a size, nor with conversion to JPEG or GIF (both change pixels).
+
+**Memory.** Measured peak resident memory of the CLI on macOS arm64, one image:
+
+| Input | Default | `--type auto` |
+|---|---:|---:|
+| 30 MP JPEG | 0.52 GB | 0.83 GB |
+| 81 MP PNG | 1.49 GB | 1.79 GB |
+
+That is about 17 to 18 bytes per pixel, or 22 bytes with `auto`. A 50-megapixel
+image therefore needs roughly 1 GB, and at the old 100-megapixel default one
+hostile image could need over 2 GB, times the number of images in flight.
+
+The CLI shares a pixel budget between its workers (`--max-parallel-pixels`,
+default 200 million, about 3.6 GB at the rate above; 0 turns it off). An image
+waits until enough budget is free, and one image larger than the whole budget
+runs alone. Six 36-megapixel PNGs on 10 cores: 3.0 GB peak without the budget,
+2.8 GB with the default, 0.9 GB with a 40-million budget (one at a time).
+Wall time went 32 s, 52 s and 152 s, so the budget trades speed for a bounded
+footprint.
+
+The Node package has no such budget. Work runs on libuv's thread pool, 4
+threads by default (`UV_THREADPOOL_SIZE`), so at most that many images are in
+flight; size the container for `threads x 18 bytes x pixels`, or lower
+`maxInputPixels`. `med_ia::dimensions` reads a header cheaply for callers that
+want to budget themselves.
 
 ## Options
 
@@ -323,3 +348,26 @@ has judged it against real viewers.
 
 Still not measured: PNG photographs at 4K, screenshots, animated GIFs from real
 content, review by the people who will watch the displays.
+
+### 2026-12-19, hostile and unusual inputs
+
+`crates/med-ia/tests/robustness.rs`:
+
+- About 2 200 truncated and byte-corrupted samples of every format run in the
+  normal test suite, across six option sets (keep, auto, WebP plus resize, strip
+  metadata at level 100, GIF output, lossless only). A longer campaign,
+  `MED_IA_FUZZ_ROUNDS=60`, ran roughly 90 000 samples in about a minute. No
+  panic, no call over 20 s, and every Ok result decoded to the dimensions it
+  reported. The fixtures are 48x32 pixels, so this exercises parsing and
+  control flow, not large-image behaviour.
+- Valid but unusual inputs all worked: greyscale, grey+alpha, 16-bit RGB and
+  RGBA PNG; indexed PNG with transparency; progressive, greyscale, 4:4:4, 4:1:1
+  and 4:4:0 JPEG; lossless and lossy WebP with alpha; GIF with transparency
+  under all four disposal modes; 1x1, 1xN and Nx1 images; extreme aspect ratios.
+- A PNG header claiming 60000x60000 pixels is refused in well under a second,
+  and a 100-frame GIF is refused by the pixel limit before frames pile up.
+- Not covered: CMYK JPEG (could not generate one), fuzzing guided by coverage
+  (this is random mutation, not libFuzzer), very large mutated images.
+
+The Node binding and the CLI also catch panics and report them as errors, as a
+second line of defence.

@@ -2,6 +2,8 @@
 //! converts types and runs the slow calls on the libuv thread pool so the
 //! event loop is never blocked.
 
+use std::panic::{catch_unwind, AssertUnwindSafe};
+
 use napi::bindgen_prelude::{AsyncTask, Buffer, Either};
 use napi::{Env, Error, Result, Task};
 use napi_derive::napi;
@@ -29,7 +31,7 @@ pub struct OptimizeOptions {
     /// as "#rrggbb". Default "#ffffff".
     pub background: Option<String>,
     /// Refuse images with more pixels than this. 0 turns the check off.
-    /// Default 100 million.
+    /// Default 50 million.
     pub max_input_pixels: Option<f64>,
 }
 
@@ -99,6 +101,17 @@ fn format_name(f: med_ia::Format) -> &'static str {
     }
 }
 
+/// Run the optimiser, turning a panic (a bug) into an ordinary error so it can
+/// never take the whole Node process down.
+fn run(input: &[u8], opts: &med_ia::Options) -> Result<med_ia::Output> {
+    match catch_unwind(AssertUnwindSafe(|| med_ia::optimize(input, opts))) {
+        Ok(r) => r.map_err(|e| Error::from_reason(e.to_string())),
+        Err(_) => Err(Error::from_reason(
+            "internal error while optimising this image",
+        )),
+    }
+}
+
 fn convert(out: med_ia::Output) -> OptimizeResult {
     OptimizeResult {
         data: Buffer::from(out.bytes),
@@ -115,9 +128,7 @@ fn convert(out: med_ia::Output) -> OptimizeResult {
 #[napi]
 pub fn optimize_sync(input: Buffer, options: Option<OptimizeOptions>) -> Result<OptimizeResult> {
     let opts = to_options(options)?;
-    med_ia::optimize(&input, &opts)
-        .map(convert)
-        .map_err(|e| Error::from_reason(e.to_string()))
+    run(&input, &opts).map(convert)
 }
 
 pub struct OptimizeTask {
@@ -136,7 +147,7 @@ impl Task for OptimizeTask {
             Ok(o) => o,
             Err(e) => return Err(Error::from_reason(e.reason.clone())),
         };
-        med_ia::optimize(&self.input, opts).map_err(|e| Error::from_reason(e.to_string()))
+        run(&self.input, opts)
     }
 
     fn resolve(&mut self, _env: Env, output: Self::Output) -> Result<Self::JsValue> {

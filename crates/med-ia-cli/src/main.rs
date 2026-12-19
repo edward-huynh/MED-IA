@@ -3,8 +3,10 @@
 mod config;
 
 use std::io::{Read, Write};
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::{Condvar, Mutex};
 
 use clap::Parser;
 use med_ia::{optimize, parse_color, Format, Level, Options, Size, Target};
@@ -49,7 +51,7 @@ struct Cli {
     #[arg(long, value_name = "COLOR")]
     background: Option<String>,
 
-    /// Refuse images with more pixels than this; 0 turns the check off (default 100000000).
+    /// Refuse images with more pixels than this; 0 turns the check off (default 50000000).
     #[arg(long, value_name = "PIXELS")]
     max_pixels: Option<u64>,
 
@@ -76,6 +78,11 @@ struct Cli {
     /// Print one JSON array instead of text.
     #[arg(long)]
     json: bool,
+
+    /// Pixels allowed in flight at once across all workers (default 200000000, roughly 3.6 GB).
+    /// Big images wait for their turn instead of running side by side; 0 turns the limit off.
+    #[arg(long, value_name = "PIXELS")]
+    max_parallel_pixels: Option<u64>,
 
     /// Number of files processed at once (default: all cores).
     #[arg(short, long)]
@@ -180,13 +187,57 @@ fn write_atomic(dest: &Path, bytes: &[u8]) -> std::io::Result<()> {
     })
 }
 
+/// Shares a pixel budget between workers. One image needs about 18 bytes per
+/// pixel while it is processed, so without this a folder of large images run on
+/// many cores can need tens of gigabytes. A single image bigger than the whole
+/// budget is let through on its own.
+struct Budget {
+    total: Option<u64>,
+    used: Mutex<u64>,
+    freed: Condvar,
+}
+
+struct Held<'a>(&'a Budget, u64);
+
+impl Budget {
+    fn new(total: Option<u64>) -> Budget {
+        Budget {
+            total,
+            used: Mutex::new(0),
+            freed: Condvar::new(),
+        }
+    }
+
+    fn acquire(&self, pixels: u64) -> Held<'_> {
+        let Some(total) = self.total else {
+            return Held(self, 0);
+        };
+        let want = pixels.min(total);
+        let mut used = self.used.lock().expect("budget lock");
+        while *used + want > total {
+            used = self.freed.wait(used).expect("budget wait");
+        }
+        *used += want;
+        Held(self, want)
+    }
+}
+
+impl Drop for Held<'_> {
+    fn drop(&mut self) {
+        if self.1 > 0 {
+            *self.0.used.lock().expect("budget lock") -= self.1;
+            self.0.freed.notify_all();
+        }
+    }
+}
+
 struct WriteFlags {
     dry_run: bool,
     remove_original: bool,
     overwrite: bool,
 }
 
-fn process(job: &Job, opts: &Options, flags: &WriteFlags) -> Report {
+fn process(job: &Job, opts: &Options, flags: &WriteFlags, budget: &Budget) -> Report {
     let path = job.input.display().to_string();
     let fail = |msg: String, in_bytes: u64| Report {
         path: path.clone(),
@@ -206,9 +257,13 @@ fn process(job: &Job, opts: &Options, flags: &WriteFlags) -> Report {
         Err(e) => return fail(e.to_string(), 0),
     };
     let in_bytes = input.len() as u64;
-    let out = match optimize(&input, opts) {
-        Ok(o) => o,
-        Err(e) => return fail(e.to_string(), in_bytes),
+    let pixels = med_ia::dimensions(&input).map_or(0, |(w, h)| u64::from(w) * u64::from(h));
+    let _held = budget.acquire(pixels);
+    // A panic is a bug, but one bad file must not stop a whole batch.
+    let out = match catch_unwind(AssertUnwindSafe(|| optimize(&input, opts))) {
+        Ok(Ok(o)) => o,
+        Ok(Err(e)) => return fail(e.to_string(), in_bytes),
+        Err(_) => return fail("internal error while optimising this file".into(), in_bytes),
     };
 
     // A new format means a new file name.
@@ -339,6 +394,11 @@ fn main() -> ExitCode {
         max_input_pixels,
         ..Options::default()
     };
+    let budget = Budget::new(match cli.max_parallel_pixels {
+        Some(0) => None,
+        Some(n) => Some(n),
+        None => Some(200_000_000),
+    });
     let flags = WriteFlags {
         dry_run: cli.dry_run,
         remove_original: cli.remove_original,
@@ -380,7 +440,10 @@ fn main() -> ExitCode {
         eprintln!("error: {e}");
         return ExitCode::from(2);
     }
-    let reports: Vec<Report> = jobs.par_iter().map(|j| process(j, &opts, &flags)).collect();
+    let reports: Vec<Report> = jobs
+        .par_iter()
+        .map(|j| process(j, &opts, &flags, &budget))
+        .collect();
 
     let failed = reports.iter().filter(|r| r.error.is_some()).count();
     if cli.json {

@@ -26,7 +26,7 @@ if (out.changed) fs.writeFileSync('photo.jpg', out.data)
 | `background` | `'#ffffff'` | Colour that transparency is flattened onto for JPEG output |
 | `losslessOnly` | false | Never change a pixel (cannot be combined with `size`) |
 | `stripMetadata` | false | Drop EXIF, ICC, text chunks; EXIF rotation is applied to the pixels first; also accepts a colour shift when a non-sRGB profile is lost |
-| `maxInputPixels` | 100000000 | Refuse bigger images; `0` turns the check off |
+| `maxInputPixels` | 50000000 | Refuse bigger images; `0` turns the check off |
 
 ```js
 // Signage: nothing bigger than Full HD, as WebP

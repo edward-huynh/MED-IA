@@ -241,16 +241,23 @@ fn check_pixel_limit(input: &[u8], opts: &Options) -> Result<()> {
     let Some(limit) = opts.max_input_pixels else {
         return Ok(());
     };
-    let (w, h) = image::ImageReader::new(Cursor::new(input))
-        .with_guessed_format()
-        .map_err(|e| Error::Decode(e.to_string()))?
-        .into_dimensions()
-        .map_err(|e| Error::Decode(e.to_string()))?;
+    let (w, h) = dimensions(input)?;
     let pixels = u64::from(w) * u64::from(h);
     if pixels > limit {
         return Err(Error::TooLarge { pixels, limit });
     }
     Ok(())
+}
+
+/// Width and height of an image without decoding it, from its header. EXIF
+/// orientation is not applied. Useful to budget memory before calling
+/// [`optimize`], which needs roughly 18 bytes per pixel while it runs.
+pub fn dimensions(input: &[u8]) -> Result<(u32, u32)> {
+    image::ImageReader::new(Cursor::new(input))
+        .with_guessed_format()
+        .map_err(|e| Error::Decode(e.to_string()))?
+        .into_dimensions()
+        .map_err(|e| Error::Decode(e.to_string()))
 }
 
 /// Quality score (SSIM, 0..=1) of `candidate` against `reference`. Both are
