@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/opt-media", "crates/opt-media-fixtures", "crates/opt-media-bench"]
+members = ["crates/opt-media", "crates/opt-media-fixtures", "crates/opt-media-bench", "crates/opt-media-cli"]
 
 [workspace.package]
 version = "0.0.1"

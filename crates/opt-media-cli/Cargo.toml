@@ -1,0 +1,26 @@
+[package]
+name = "opt-media-cli"
+description = "Command-line image optimiser: JPEG, PNG, GIF, WebP"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish = false
+
+[[bin]]
+name = "opt-media"
+path = "src/main.rs"
+
+[dependencies]
+clap = { version = "4", features = ["derive"] }
+opt-media = { path = "../opt-media" }
+rayon = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+
+[dev-dependencies]
+opt-media-fixtures = { path = "../opt-media-fixtures" }
+serde_json = "1"
