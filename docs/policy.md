@@ -302,9 +302,24 @@ colorants and curves. After the fix those files saved 17 to 91% at SSIM about
 0.98. The synthetic fixtures had no such profile, which is why 63 passing tests
 missed it.
 
-Visual check, once: the file that shrank 91% (673 KB to 58 KB at level 30)
-looks identical to the original at the preview size I viewed. Banding in smooth
-gradients at 100% zoom was **not** inspected, and one image is not a review.
+Visual check by the author of this code (not by the people who will watch the
+displays), one image, vector-style art with smooth gradients, the file that
+shrank 91% (673 KB to 58 KB at level 30). At full-image preview size the result
+is indistinguishable from the original. At 2x zoom on the sky gradient:
+
+- level 30 (SSIM 0.98): cloud edges are a little softer and faint horizontal
+  banding shows in the lower part of the gradient. Acceptable, but visible when
+  looking for it.
+- level 60 (target 0.955): edges are visibly smeared and banding is clearer.
+- level 100 gives the same file as level 60 on this image: JPEG quality is
+  searched down to a floor of 30, and that floor already satisfies both targets.
+  The level scale is therefore flat above 60 for this kind of image.
+
+Reading: a mean SSIM of 0.98 averages over the whole frame, so clean flat
+regions with a few sharp edges can lose local detail while the mean stays high.
+An option worth testing is a stricter local statistic (for example the 5th
+percentile of window scores) next to the mean. It has not been tried, and no one
+has judged it against real viewers.
 
 Still not measured: PNG photographs at 4K, screenshots, animated GIFs from real
 content, review by the people who will watch the displays.
