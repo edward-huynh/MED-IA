@@ -13,6 +13,7 @@ use serde::Serialize;
 
 #[derive(Parser)]
 #[command(
+    name = "med-ia",
     version,
     about = "Optimise JPEG, PNG, GIF and WebP files without changing their format"
 )]
