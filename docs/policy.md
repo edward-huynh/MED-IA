@@ -20,9 +20,12 @@ recorded in the "Calibration log" at the end of this file.
 
 ## Quality metric
 
-Mean SSIM computed on 8-bit luma (Rec. 601), 8x8 windows, stride 4,
-`C1 = (0.01*255)^2`, `C2 = (0.03*255)^2`. For images with transparency the
-alpha channel is compared with the same SSIM and the lower of the two scores is
+Mean SSIM with 8x8 windows, stride 4, `C1 = (0.01*255)^2`,
+`C2 = (0.03*255)^2`, on 8-bit planes. The score is `0.8 * luma + 0.2 * chroma`,
+where chroma is the mean of the Cb and Cr plane scores (Rec. 601). Luma alone
+let a 16-colour palette pass at 0.998 while shifting colours, which matters for
+brand colours, so chroma is part of the score. For images with transparency the
+alpha plane is compared with the same SSIM and the lower of the two scores is
 used. The reference is always the *decoded input*, not some earlier ideal.
 
 ## Level to quality target
@@ -56,6 +59,10 @@ the image.
 Acceptance test: the lossless candidate decodes to the same pixels as the
 input. The lossy candidate has SSIM >= target.
 
+Baking an EXIF rotation into the pixels (`strip_metadata`) rearranges DCT
+blocks without re-quantising. It can differ from rotating the decoded pixels
+by IDCT rounding, so that one case is accepted at SSIM >= 0.9995.
+
 ### PNG
 1. Lossless candidate: `oxipng` on the original bytes. Pixels identical.
 2. Lossy candidate (skipped if `lossless_only` or if an `iCCP` chunk is
@@ -72,8 +79,10 @@ candidate has SSIM >= target.
    (SSIM to the previous canvas >= `1 - (1 - target) / 4`). The delay of the
    merged frame is added to the kept frame. Total duration is unchanged.
    Only active from level 40 up **[calibrate]**.
-3. Quantise to one global palette. Binary-search the colour count in 16..=256
-   for the smallest result with mean frame SSIM >= target.
+3. If the frames use at most 255 distinct colours, keep them exactly (no
+   loss). Otherwise quantise to one global palette and binary-search the colour
+   count over 8, 16, 32, 64, 128, 255 for the smallest result with mean frame
+   SSIM >= target.
 4. Encode each frame as the bounding box of what changed from the previous
    canvas, using a transparent index for unchanged pixels.
 5. Pick the smaller of the result and the input.
@@ -97,4 +106,38 @@ Lossless WebP and animated WebP are returned unchanged **[calibrate]**.
 
 ## Calibration log
 
-(empty: nothing measured yet)
+### 2026-12-19, first measurement (synthetic fixtures only)
+
+Set: `opt-media-fixtures::all(false)`, 10 files, release build, Apple silicon.
+Reference tools run as black boxes with stock flags: `pngquant --quality=65-90`,
+`jpegoptim --max=85`, `gifsicle -O3`. Scores in the table use *our* metric for
+every tool.
+
+| File | Tool | Saved | SSIM |
+|---|---|---:|---:|
+| ui.png (flat graphic) | opt-media L30 | 90.7% | 0.9835 |
+| ui.png | pngquant 65-90 | 65.0% | 0.9908 |
+| photo.png (noisy) | opt-media L30 | 79.3% | 0.9840 |
+| photo.png | pngquant 65-90 | 81.4% | 0.9709 |
+| logo-alpha.png | opt-media L30 | 90.8% | 0.9836 |
+| logo-alpha.png | pngquant 65-90 | 88.3% | 0.7872 |
+| photo-q92.jpg | opt-media L30 | 20.7% | 0.981 |
+| photo-q92.jpg | jpegoptim max85 | 29.7% | 0.9245 |
+| anim.gif | opt-media (any level) | 86.1% | 1.0000 |
+| anim.gif | gifsicle -O3 | 88.1% | 1.0000 |
+
+Findings:
+
+- Anchors in the level table are unchanged. The first run only shows that the
+  search reaches each target and that results move with the level. It does not
+  prove that SSIM 0.98 looks right on real signage content.
+- Dropping the colour floor from 16 to 4 made PNG results depend on the level
+  for flat graphics, as intended.
+- GIF: this fixture has fewer than 255 colours, so it is re-encoded without
+  loss and no level changes the result. Frame merging (level >= 40) did not
+  trigger because every frame differs. It is untested on real content.
+- gifsicle -O3 is 12% smaller than ours on the animated fixture. The gap is
+  not investigated.
+- The fixtures are synthetic. **Not measured:** real photographs, real
+  screenshots, 4K images, large animated GIFs, visual review by a person.
+  Calibration is not done until that data exists.

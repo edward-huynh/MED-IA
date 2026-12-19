@@ -1,0 +1,14 @@
+[package]
+name = "opt-media-bench"
+description = "Benchmark and calibration tool for opt-media"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+opt-media = { path = "../opt-media" }
+opt-media-fixtures = { path = "../opt-media-fixtures" }
