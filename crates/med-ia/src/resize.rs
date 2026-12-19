@@ -44,12 +44,11 @@ pub(crate) fn resize_raster(r: &Raster, nw: u32, nh: u32) -> Raster {
     if alpha {
         for p in out.chunks_exact_mut(4) {
             let a = u32::from(p[3]);
-            if a == 0 {
-                p.copy_from_slice(&[0, 0, 0, 0]);
-            } else {
-                for c in &mut p[..3] {
-                    *c = ((u32::from(*c) * 255 + a / 2) / a).min(255) as u8;
-                }
+            for c in &mut p[..3] {
+                // Fully transparent pixels would divide by zero: make them black.
+                *c = (u32::from(*c) * 255 + a / 2)
+                    .checked_div(a)
+                    .map_or(0, |v| v.min(255) as u8);
             }
         }
     }
