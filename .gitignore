@@ -2,4 +2,4 @@
 node_modules
 .DS_Store
 *.node
-crates/opt-media-node/node_modules
+crates/med-ia-node/node_modules

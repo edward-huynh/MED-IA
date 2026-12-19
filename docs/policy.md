@@ -1,7 +1,7 @@
 # Compression policy
 
 Status: initial design. Numbers marked **[calibrate]** are starting values.
-They are replaced by values measured with `opt-media-bench` and each change is
+They are replaced by values measured with `med-ia-bench` and each change is
 recorded in the "Calibration log" at the end of this file.
 
 ## Principles
@@ -108,22 +108,22 @@ Lossless WebP and animated WebP are returned unchanged **[calibrate]**.
 
 ### 2026-12-19, first measurement (synthetic fixtures only)
 
-Set: `opt-media-fixtures::all(false)`, 10 files, release build, Apple silicon.
+Set: `med-ia-fixtures::all(false)`, 10 files, release build, Apple silicon.
 Reference tools run as black boxes with stock flags: `pngquant --quality=65-90`,
 `jpegoptim --max=85`, `gifsicle -O3`. Scores in the table use *our* metric for
 every tool.
 
 | File | Tool | Saved | SSIM |
 |---|---|---:|---:|
-| ui.png (flat graphic) | opt-media L30 | 90.7% | 0.9835 |
+| ui.png (flat graphic) | med-ia L30 | 90.7% | 0.9835 |
 | ui.png | pngquant 65-90 | 65.0% | 0.9908 |
-| photo.png (noisy) | opt-media L30 | 79.3% | 0.9840 |
+| photo.png (noisy) | med-ia L30 | 79.3% | 0.9840 |
 | photo.png | pngquant 65-90 | 81.4% | 0.9709 |
-| logo-alpha.png | opt-media L30 | 90.8% | 0.9836 |
+| logo-alpha.png | med-ia L30 | 90.8% | 0.9836 |
 | logo-alpha.png | pngquant 65-90 | 88.3% | 0.7872 |
-| photo-q92.jpg | opt-media L30 | 20.7% | 0.981 |
+| photo-q92.jpg | med-ia L30 | 20.7% | 0.981 |
 | photo-q92.jpg | jpegoptim max85 | 29.7% | 0.9245 |
-| anim.gif | opt-media (any level) | 86.1% | 1.0000 |
+| anim.gif | med-ia (any level) | 86.1% | 1.0000 |
 | anim.gif | gifsicle -O3 | 88.1% | 1.0000 |
 
 Findings:
@@ -144,11 +144,11 @@ Findings:
 
 ### 2026-12-19, versus a sharp WebP pipeline (synthetic fixtures)
 
-`crates/opt-media-node/bench/vs-sharp.js`: sharp resizes to fit 3840x2160 and
-writes WebP quality 80, first frame only. opt-media at level 30. Scores use our
+`crates/med-ia-node/bench/vs-sharp.js`: sharp resizes to fit 3840x2160 and
+writes WebP quality 80, first frame only. med-ia at level 30. Scores use our
 metric where the output size matches the input.
 
-| File | opt-media bytes / SSIM | sharp bytes / SSIM |
+| File | med-ia bytes / SSIM | sharp bytes / SSIM |
 |---|---|---|
 | photo-q92.jpg (in 199 346) | 158 154 / 0.984 | 55 216 / 0.895 |
 | photo-q75.jpg (in 72 371) | 47 452 / 0.982 | 25 992 / 0.941 |
@@ -159,7 +159,7 @@ metric where the output size matches the input.
 Reading: on photographs sharp's output is 2.5 to 3 times smaller than ours,
 and that comes with lower measured quality, so the two are not at the same
 operating point. Part of sharp's size advantage is the format change itself
-(WebP), which opt-media does not do by default. On flat graphics opt-media is
-smaller. sharp takes 20 to 60 ms per file; opt-media takes 100 to 650 ms
+(WebP), which med-ia does not do by default. On flat graphics med-ia is
+smaller. sharp takes 20 to 60 ms per file; med-ia takes 100 to 650 ms
 (PNG palette search is the slow part). Whether SSIM 0.98 is the right target
 is exactly what real-image review must decide.

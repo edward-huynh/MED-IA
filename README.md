@@ -1,4 +1,4 @@
-# opt-media
+# med-ia
 
 Image compression for JPEG, PNG, GIF and WebP, written in Rust.
 
@@ -17,16 +17,16 @@ in `docs/policy.md`. Nothing is published to crates.io, npm or Homebrew yet.
 Command line:
 
 ```sh
-cargo run --release -p opt-media-cli -- photo.jpg                # replace in place
-cargo run --release -p opt-media-cli -- -l 60 -r -o out/ images/ # a directory tree
-cargo run --release -p opt-media-cli -- --json --dry-run a.png   # report only
-cat a.png | cargo run --release -p opt-media-cli -- - > b.png
+cargo run --release -p med-ia-cli -- photo.jpg                # replace in place
+cargo run --release -p med-ia-cli -- -l 60 -r -o out/ images/ # a directory tree
+cargo run --release -p med-ia-cli -- --json --dry-run a.png   # report only
+cat a.png | cargo run --release -p med-ia-cli -- - > b.png
 ```
 
 Rust:
 
 ```rust
-use opt_media::{optimize, Level, Options};
+use med_ia::{optimize, Level, Options};
 
 let input = std::fs::read("photo.jpg")?;
 let opts = Options { level: Level::new(40)?, ..Options::default() };
@@ -38,11 +38,11 @@ let out = optimize(&input, &opts)?;
 
 | Crate | Purpose |
 |---|---|
-| `crates/opt-media` | The library |
-| `crates/opt-media-cli` | `opt-media` command |
-| `crates/opt-media-node` | npm package `opt-media` (napi-rs) |
-| `crates/opt-media-bench` | Size, SSIM and timing table; `--reference` also runs pngquant, jpegoptim, gifsicle |
-| `crates/opt-media-fixtures` | Synthetic test images |
+| `crates/med-ia` | The library |
+| `crates/med-ia-cli` | `med-ia` command |
+| `crates/med-ia-node` | npm package `med-ia` (napi-rs) |
+| `crates/med-ia-bench` | Size, SSIM and timing table; `--reference` also runs pngquant, jpegoptim, gifsicle |
+| `crates/med-ia-fixtures` | Synthetic test images |
 
 ## Roadmap
 

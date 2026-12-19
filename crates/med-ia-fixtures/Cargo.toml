@@ -1,0 +1,14 @@
+[package]
+name = "med-ia-fixtures"
+description = "Deterministic synthetic test images for med-ia tests and benchmarks"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif"] }
+webp = "0.3"

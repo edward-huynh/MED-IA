@@ -541,6 +541,60 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
+name = "med-ia"
+version = "0.0.1"
+dependencies = [
+ "color_quant",
+ "gif 0.13.3",
+ "image",
+ "med-ia-fixtures",
+ "oxipng",
+ "png 0.17.16",
+ "thiserror 2.0.21",
+ "turbojpeg",
+ "webp",
+]
+
+[[package]]
+name = "med-ia-bench"
+version = "0.0.1"
+dependencies = [
+ "med-ia",
+ "med-ia-fixtures",
+]
+
+[[package]]
+name = "med-ia-cli"
+version = "0.0.1"
+dependencies = [
+ "clap",
+ "med-ia",
+ "med-ia-fixtures",
+ "rayon",
+ "serde",
+ "serde_json",
+ "toml",
+]
+
+[[package]]
+name = "med-ia-fixtures"
+version = "0.0.1"
+dependencies = [
+ "image",
+ "webp",
+]
+
+[[package]]
+name = "med-ia-node"
+version = "0.0.1"
+dependencies = [
+ "med-ia",
+ "napi",
+ "napi-build",
+ "napi-derive",
+]
+
+[[package]]
 name = "memchr"
 version = "2.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -654,60 +708,6 @@ name = "once_cell_polyfill"
 version = "1.70.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
-
-[[package]]
-name = "opt-media"
-version = "0.0.1"
-dependencies = [
- "color_quant",
- "gif 0.13.3",
- "image",
- "opt-media-fixtures",
- "oxipng",
- "png 0.17.16",
- "thiserror 2.0.21",
- "turbojpeg",
- "webp",
-]
-
-[[package]]
-name = "opt-media-bench"
-version = "0.0.1"
-dependencies = [
- "opt-media",
- "opt-media-fixtures",
-]
-
-[[package]]
-name = "opt-media-cli"
-version = "0.0.1"
-dependencies = [
- "clap",
- "opt-media",
- "opt-media-fixtures",
- "rayon",
- "serde",
- "serde_json",
- "toml",
-]
-
-[[package]]
-name = "opt-media-fixtures"
-version = "0.0.1"
-dependencies = [
- "image",
- "webp",
-]
-
-[[package]]
-name = "opt-media-node"
-version = "0.0.1"
-dependencies = [
- "napi",
- "napi-build",
- "napi-derive",
- "opt-media",
-]
 
 [[package]]
 name = "oxipng"
