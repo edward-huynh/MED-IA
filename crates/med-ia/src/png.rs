@@ -64,6 +64,11 @@ fn palette_candidate(reference: &Raster, colors: usize, opts: &Options) -> Optio
         h: reference.h,
         rgba: recon,
     };
+    // A palette can band a smooth gradient into another hue while the mean
+    // score stays high, so colour is checked block by block as well.
+    if crate::ssim::chroma_block_max(reference, &approx) > opts.level.max_palette_chroma_error() {
+        return None;
+    }
     let score = ssim(reference, &approx);
 
     let mut encoded = Vec::new();

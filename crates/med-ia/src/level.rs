@@ -47,6 +47,20 @@ impl Level {
     }
 }
 
+impl Level {
+    /// Largest block-wise colour error a palette result may have, in the
+    /// units of [`crate::QualityStats::chroma_max`]. Palette codecs (PNG, GIF)
+    /// can turn a smooth gradient into banded patches of a different hue while
+    /// the whole-image SSIM stays high; transform codecs (JPEG, WebP) do not
+    /// fail that way. Measured on five real PNGs at level 30: the two visibly
+    /// damaged results scored 4.4 and 12.4 and the three good ones 1.9 or less;
+    /// a limit of 3.2 still let a faint grey cast through on one of them, hence
+    /// 2.1. Five images is thin evidence: treat the constants as provisional.
+    pub fn max_palette_chroma_error(self) -> f64 {
+        1.5 + f64::from(self.0) / 50.0
+    }
+}
+
 impl Default for Level {
     fn default() -> Self {
         Level::DEFAULT

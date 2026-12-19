@@ -383,12 +383,18 @@ fn optimize_anim(mut anim: Anim, opts: &Options, force: bool) -> Result<Option<G
     let eval = |n: usize| {
         let pal = quantised_palette(&kept, n);
         let indexed: Vec<Vec<u8>> = kept.iter().map(|(r, _)| index_canvas(r, &pal)).collect();
-        let mean = kept
-            .iter()
-            .zip(&indexed)
-            .map(|((r, _), idx)| ssim(r, &reconstruct(idx, &pal, w, h)))
-            .sum::<f64>()
-            / kept.len() as f64;
+        let (mut total, mut worst_chroma) = (0.0, 0.0f64);
+        for ((r, _), idx) in kept.iter().zip(&indexed) {
+            let approx = reconstruct(idx, &pal, w, h);
+            total += ssim(r, &approx);
+            worst_chroma = worst_chroma.max(crate::ssim::chroma_block_max(r, &approx));
+        }
+        let mean = total / kept.len() as f64;
+        // Palette banding check, see Level::max_palette_chroma_error. A caller
+        // that must get a result is not refused over it.
+        if !force && worst_chroma > opts.level.max_palette_chroma_error() {
+            return None;
+        }
         let bytes = encode(&anim, &kept, &pal, &indexed)?;
         Some(Candidate {
             bytes,

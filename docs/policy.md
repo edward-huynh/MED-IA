@@ -86,7 +86,7 @@ candidate has SSIM >= target.
 3. If the frames use at most 255 distinct colours, keep them exactly (no
    loss). Otherwise quantise to one global palette and binary-search the colour
    count over 8, 16, 32, 64, 128, 255 for the smallest result with mean frame
-   SSIM >= target.
+   SSIM >= target and passing the palette banding guard.
 4. Encode each frame as the bounding box of what changed from the previous
    canvas, using a transparent index for unchanged pixels.
 5. Pick the smaller of the result and the input.
@@ -98,6 +98,28 @@ target.
 Lossy WebP (and any other input that is not animated) is re-encoded with
 libwebp lossy, binary-searching quality in 30..=95 for SSIM >= target.
 Lossless WebP and animated WebP are returned unchanged **[calibrate]**.
+
+## Palette banding guard
+
+Whole-image SSIM is a mean, and a palette (PNG, GIF) can break a smooth
+gradient into patches of another hue while the mean stays above target. On real
+files this happened: a dark skin-tone photo turned grey-green and an orange
+gradient turned into purple and pink bands, both at mean SSIM 0.98.
+
+So palette candidates are also checked per 64x64 block. The block colour error
+is the mean absolute difference of the Cb and Cr planes (0 to 255 scale); a
+palette is rejected when its worst block exceeds
+`1.5 + level / 50` (2.1 at level 30, 2.7 at 60, 3.5 at 100). A rejected colour
+count counts as failing the target, so the search moves to more colours, and
+the lossless result is the fallback. A caller that must get a result (GIF
+output on request) is not refused over it. JPEG and WebP are not checked this
+way: they showed no such failure, and their worst-block colour error is
+dominated by ordinary chroma subsampling at edges (up to about 5 on files that
+looked fine).
+
+`med_ia::compare_detailed` reports the mean, the 5th percentile and minimum of
+block SSIM, and the colour error statistics, for anyone who wants to look.
+`optimize` still targets the mean only.
 
 ## Output type (`target`)
 
@@ -307,7 +329,7 @@ Eighteen JPEG, five PNG, one WebP, mostly 1920x1080, one 30-megapixel photo;
 | Mode | Output | Saved | Lowest SSIM | Time (24 files, all cores) |
 |---|---:|---:|---:|---:|
 | level 5 | 8.78 MB | 21.6% | 0.995 | 5 s |
-| level 30 (default) | 5.00 MB | 55.3% | 0.980 | 5 s |
+| level 30 (default) | 5.00 MB (5.66 MB after the palette guard) | 55.3% (49.4%) | 0.980 | 5 s |
 | level 60 | 3.45 MB | 69.2% | 0.955 | 5 s |
 | level 100 | 2.82 MB | 74.8% | 0.906 | 5 s |
 | level 30, `lossless_only` | 10.69 MB | 4.5% | 1.000 | 1 s |
@@ -371,3 +393,57 @@ content, review by the people who will watch the displays.
 
 The Node binding and the CLI also catch panics and report them as errors, as a
 second line of defence.
+
+### 2026-12-19, local statistics on the 24 real images
+
+New: block statistics (`med_ia::compare_detailed`, `med-ia-bench --detail`).
+At level 30 every file has mean SSIM about 0.98, but the 5th percentile of
+64x64 block SSIM ranges from 0.918 to 0.984 and the worst block from 0.849 to
+0.972. The mean therefore does not give even quality across images. Whether a
+percentile target would track what viewers see has not been tested, so it was
+not adopted.
+
+What the statistics did find, confirmed by eye at 3x zoom:
+
+- Two PNGs (`Poster` and a 1024x1536 portrait) came out visibly damaged at
+  level 30 although their mean SSIM was 0.98: hue shifted to grey-green on a
+  dark face, and a smooth orange gradient split into purple and pink bands.
+  Their worst-block colour error was 4.4 and 12.4. The other three PNGs scored
+  1.9 or less. The palette banding guard above was added from this.
+- After the guard those two files are no longer palette-reduced to 16-ish
+  colours. One became lossless (1.08 MB to 0.96 MB), the other uses a larger
+  palette (1.41 MB to 1.02 MB). The portrait now matches the original. The
+  other still shows a faint grey cast on the nose at 3x zoom, which the guard
+  does not catch (its block error is under the limit).
+- Cost: level 30 over the 24 files went from 5.00 MB (55.3% saved) to 5.66 MB
+  (49.4%); level 60 from 3.45 MB (69.2%) to 4.60 MB (58.9%). All of it comes
+  from those two PNGs.
+- The limit rests on five PNGs. Treat its constants as provisional.
+
+### 2026-12-19, med-ia against sharp on the 24 real images
+
+`bench/vs-sharp.js`, level 30, measured before the palette guard (the guard
+does not affect WebP, so the WebP columns stand; the keep-format column is now
+5.66 MB). sharp: resize to fit 3840x2160, WebP quality 80.
+
+| | Total | Mean SSIM (23 files of equal size) | Time (24 files, one after another) |
+|---|---:|---:|---:|
+| input | 11.19 MB | | |
+| med-ia, same format | 5.00 MB | 0.9837 | |
+| med-ia, `{type:'webp', size:'4k'}` | 3.33 MB | 0.9841 | 41.8 s |
+| sharp, WebP q80 | 2.67 MB | 0.9764 | 3.3 s |
+
+Reading:
+
+- sharp's files are 20% smaller in total and measurably lower quality (mean
+  SSIM 0.976 against 0.984, and 0.92 to 0.95 on some graphics). They are not at
+  the same operating point, so the size gap is not a defect of either.
+- sharp wins on 15 of the 24 files on size alone. med-ia wins mostly where
+  sharp's fixed quality 80 is visibly lossy (flat graphics, posters).
+- med-ia is about 12 times slower. The time goes into the quality search: about
+  seven lossy WebP encodes per image (roughly 0.25 s each at 1080p). Decoding
+  with libwebp instead of the generic decoder made no difference (tried and
+  reverted). A smarter search (interpolating SSIM against quality instead of
+  bisecting) could cut the encodes to three or four. Not done.
+- One 30-megapixel photo was resized to 3840x2560 by both; the SSIM column is
+  not comparable there because the size changed.

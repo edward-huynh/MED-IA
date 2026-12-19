@@ -5,6 +5,7 @@ use crate::error::{Error, Result};
 use crate::format::Format;
 use crate::options::{Options, Output, Target};
 use crate::raster::Raster;
+use crate::ssim::QualityStats;
 use crate::{gif, icc, jpeg, png, resize, webp};
 
 /// Optimise one image.
@@ -247,6 +248,14 @@ fn check_pixel_limit(input: &[u8], opts: &Options) -> Result<()> {
         return Err(Error::TooLarge { pixels, limit });
     }
     Ok(())
+}
+
+/// Like [`compare`], with statistics over 64x64 blocks that show local damage
+/// a whole-image mean can hide. Experimental: `optimize` still targets the mean.
+pub fn compare_detailed(reference: &[u8], candidate: &[u8]) -> Result<QualityStats> {
+    let (a, _) = decode(reference)?;
+    let (b, _) = decode(candidate)?;
+    Ok(crate::ssim::ssim_stats(&a, &b))
 }
 
 /// Width and height of an image without decoding it, from its header. EXIF

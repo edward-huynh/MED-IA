@@ -43,4 +43,5 @@ pub use error::Error;
 pub use format::Format;
 pub use level::Level;
 pub use options::{parse_color, Options, Output, Size, Target};
-pub use policy::{compare, dimensions, optimize};
+pub use policy::{compare, compare_detailed, dimensions, optimize};
+pub use ssim::QualityStats;

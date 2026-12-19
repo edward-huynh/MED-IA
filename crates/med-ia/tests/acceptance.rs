@@ -168,3 +168,33 @@ fn icc_profile_blocks_lossy_jpeg() {
         "pixels must not change when an ICC profile would be lost"
     );
 }
+
+/// A smooth gradient with fine noise: the kind of image where a small palette
+/// bands into patches of another hue while the mean SSIM stays high.
+fn smooth_warm_gradient(w: u32, h: u32) -> image::RgbImage {
+    image::RgbImage::from_fn(w, h, |x, y| {
+        let t = (x as f32 / w as f32 * 0.6 + y as f32 / h as f32 * 0.4).clamp(0.0, 1.0);
+        let n = ((x * 7 + y * 13) % 5) as f32 - 2.0;
+        image::Rgb([
+            (70.0 + 120.0 * t + n) as u8,
+            (35.0 + 60.0 * t + n) as u8,
+            (20.0 + 30.0 * t + n) as u8,
+        ])
+    })
+}
+
+#[test]
+fn palette_results_do_not_band_smooth_gradients_into_another_hue() {
+    let png = fx::encode_png(&smooth_warm_gradient(512, 384).into());
+    for level in [30u8, 60, 100] {
+        let o = opts(level);
+        let out = optimize(&png, &o).unwrap();
+        let stats = med_ia::compare_detailed(&png, &out.bytes).unwrap();
+        assert!(
+            stats.chroma_max <= o.level.max_palette_chroma_error() + 1e-9,
+            "L{level}: chroma_max {} > limit {}",
+            stats.chroma_max,
+            o.level.max_palette_chroma_error()
+        );
+    }
+}

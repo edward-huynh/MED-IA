@@ -1,13 +1,13 @@
 //! Benchmark: med-ia at several levels, optionally next to the stock
 //! pngquant / jpegoptim / gifsicle binaries run as black boxes.
 //!
-//! usage: med-ia-bench [--big] [--dir PATH] [--reference] [--levels 5,30,60,100]
+//! usage: med-ia-bench [--big] [--dir PATH] [--reference] [--detail] [--levels 5,30,60,100]
 
 use std::io::Write;
 use std::process::{Command, Stdio};
 use std::time::Instant;
 
-use med_ia::{compare, optimize, Format, Level, Options};
+use med_ia::{compare, compare_detailed, optimize, Format, Level, Options};
 
 struct Input {
     name: String,
@@ -51,6 +51,7 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut big = false;
     let mut reference = false;
+    let mut detail = false;
     let mut dir: Option<String> = None;
     let mut levels = vec![5u8, 30, 60, 100];
     let mut i = 0;
@@ -58,6 +59,7 @@ fn main() {
         match args[i].as_str() {
             "--big" => big = true,
             "--reference" => reference = true,
+            "--detail" => detail = true,
             "--dir" => {
                 i += 1;
                 dir = args.get(i).cloned();
@@ -100,8 +102,13 @@ fn main() {
             .collect(),
     };
 
-    println!("| file | in bytes | tool | out bytes | saved | ssim | ms |");
-    println!("|---|---:|---|---:|---:|---:|---:|");
+    if detail {
+        println!("| file | level | saved | mean ssim | block p5 | worst block | chroma err p95 | chroma err max |");
+        println!("|---|---:|---:|---:|---:|---:|---:|---:|");
+    } else {
+        println!("| file | in bytes | tool | out bytes | saved | ssim | ms |");
+        println!("|---|---:|---|---:|---:|---:|---:|");
+    }
     for inp in &inputs {
         let format = Format::detect(&inp.bytes).expect("format");
         for &lv in &levels {
@@ -113,6 +120,24 @@ fn main() {
             let res = optimize(&inp.bytes, &opts);
             let ms = t.elapsed().as_millis();
             match res {
+                Ok(o) if detail => {
+                    let saved = 100.0 * (1.0 - o.bytes.len() as f64 / inp.bytes.len() as f64);
+                    match compare_detailed(&inp.bytes, &o.bytes) {
+                        Ok(q) => println!(
+                            "| {} | {lv} | {:.1}% | {:.4} | {:.4} | {:.4} at {},{} | {:.2} | {:.2} |",
+                            inp.name,
+                            saved,
+                            q.mean,
+                            q.block_p5,
+                            q.block_min,
+                            q.worst_at.0,
+                            q.worst_at.1,
+                            q.chroma_p95,
+                            q.chroma_max
+                        ),
+                        Err(e) => println!("| {} | {lv} | error: {e} | | | |", inp.name),
+                    }
+                }
                 Ok(o) => {
                     let saved = 100.0 * (1.0 - o.bytes.len() as f64 / inp.bytes.len() as f64);
                     let q = compare(&inp.bytes, &o.bytes).unwrap_or(f64::NAN);
@@ -133,7 +158,7 @@ fn main() {
                 ),
             }
         }
-        if reference {
+        if reference && !detail {
             let t = Instant::now();
             if let Some((label, out)) = reference_output(format, &inp.bytes) {
                 let ms = t.elapsed().as_millis();
