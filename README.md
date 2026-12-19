@@ -40,13 +40,14 @@ let out = optimize(&input, &opts)?;
 |---|---|
 | `crates/opt-media` | The library |
 | `crates/opt-media-cli` | `opt-media` command |
+| `crates/opt-media-node` | npm package `opt-media` (napi-rs) |
 | `crates/opt-media-bench` | Size, SSIM and timing table; `--reference` also runs pngquant, jpegoptim, gifsicle |
 | `crates/opt-media-fixtures` | Synthetic test images |
 
 ## Roadmap
 
 1. Calibrate `level` on real images. Not done.
-2. npm package (napi-rs). Not started.
+2. npm package (napi-rs). Builds and passes its tests on macOS arm64 only; not published, other platforms not built. See [docs/release.md](docs/release.md).
 3. Homebrew tap. Formula written; its build and test commands were checked with `cargo install` from a release-style tarball, but `brew install` itself has not run (this machine's Command Line Tools were too old). See [docs/release.md](docs/release.md).
 4. Desktop settings app (gpui). Not started.
 

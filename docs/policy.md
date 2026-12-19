@@ -141,3 +141,25 @@ Findings:
 - The fixtures are synthetic. **Not measured:** real photographs, real
   screenshots, 4K images, large animated GIFs, visual review by a person.
   Calibration is not done until that data exists.
+
+### 2026-12-19, versus a sharp WebP pipeline (synthetic fixtures)
+
+`crates/opt-media-node/bench/vs-sharp.js`: sharp resizes to fit 3840x2160 and
+writes WebP quality 80, first frame only. opt-media at level 30. Scores use our
+metric where the output size matches the input.
+
+| File | opt-media bytes / SSIM | sharp bytes / SSIM |
+|---|---|---|
+| photo-q92.jpg (in 199 346) | 158 154 / 0.984 | 55 216 / 0.895 |
+| photo-q75.jpg (in 72 371) | 47 452 / 0.982 | 25 992 / 0.941 |
+| ui.png (in 28 088) | 2 605 / 0.984 | 24 096 / 0.996 |
+| logo-alpha.png (in 29 082) | 2 665 / 0.984 | 5 172 / 0.991 |
+| anim.gif (in 54 106) | 7 527, 12 frames | 442, 1 frame (animation lost) |
+
+Reading: on photographs sharp's output is 2.5 to 3 times smaller than ours,
+and that comes with lower measured quality, so the two are not at the same
+operating point. Part of sharp's size advantage is the format change itself
+(WebP), which opt-media does not do by default. On flat graphics opt-media is
+smaller. sharp takes 20 to 60 ms per file; opt-media takes 100 to 650 ms
+(PNG palette search is the slow part). Whether SSIM 0.98 is the right target
+is exactly what real-image review must decide.

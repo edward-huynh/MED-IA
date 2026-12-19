@@ -49,3 +49,25 @@ strip_metadata = false
 ```
 
 Command-line flags win over the file.
+
+## npm package
+
+The package lives in `crates/opt-media-node` and uses napi-rs v3.
+
+Local build and test (current platform only):
+
+```sh
+cd crates/opt-media-node
+npm install
+npm run build   # writes opt-media.<platform>.node, index.js, index.d.ts
+npm test
+node bench/vs-sharp.js [DIR] [LEVEL]   # compare with a sharp WebP pipeline
+```
+
+Publishing needs one native binary per platform in `package.json` ->
+`napi.targets`. The generated loader looks for platform packages named
+`opt-media-darwin-arm64`, `opt-media-linux-x64-gnu`, and so on, so those names
+must be published too, or `napi.packageName` must be changed to a scope first.
+The usual flow is `napi create-npm-dirs`, build each target on its own runner,
+`napi artifacts`, then `napi pre-publish` and `npm publish`. None of that has
+been run: only darwin-arm64 has been built.
