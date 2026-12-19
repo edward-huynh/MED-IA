@@ -153,8 +153,8 @@ Re-encoding drops an embedded ICC profile. That changes nothing visible for
 sRGB and shifts colours for anything else (Display P3, Adobe RGB). The check is
 structural, not by name: a profile counts as sRGB when it is an RGB profile
 whose red, green and blue colorants match sRGB's (within 0.003) and whose tone
-curves, evaluated at 0.5, are in the range gamma 2.0 to 2.4 excluded, roughly
-sRGB or a 2.2 gamma (0.19 to 0.24). Many tools write compact sRGB profiles that
+curves give 0.19 to 0.24 when evaluated at 0.5 (sRGB gives 0.214 and a pure 2.2
+gamma 0.218; gamma 2.0 and 2.4 fall outside). Many tools write compact sRGB profiles that
 never contain the word "sRGB", so name matching was tried first and was wrong.
 Anything unparsable, wide-gamut, linear or with other curves is not sRGB.
 
