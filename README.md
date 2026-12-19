@@ -47,7 +47,7 @@ let out = optimize(&input, &opts)?;
 
 1. Calibrate `level` on real images. Not done.
 2. npm package (napi-rs). Not started.
-3. Homebrew tap. Formula written and tried locally, see [docs/release.md](docs/release.md).
+3. Homebrew tap. Formula written; its build and test commands were checked with `cargo install` from a release-style tarball, but `brew install` itself has not run (this machine's Command Line Tools were too old). See [docs/release.md](docs/release.md).
 4. Desktop settings app (gpui). Not started.
 
 ## Build
