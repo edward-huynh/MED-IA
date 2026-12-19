@@ -1,0 +1,22 @@
+# A separate workspace on purpose: GPUI pulls in roughly 800 crates, and the
+# library, CLI and npm package must not pay for that in build time, licence
+# review or CI.
+[workspace]
+
+[package]
+name = "med-ia-app"
+description = "Desktop settings app for med-ia (GPUI)"
+version = "0.0.1"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+authors = ["Edward (Huynh Tan Phat)"]
+repository = "https://github.com/edward-huynh/MED-IA"
+publish = false
+
+[dependencies]
+gpui-kit = "1"
+med-ia = { path = "../../crates/med-ia" }
+med-ia-config = { path = "../../crates/med-ia-config" }
+
+[dev-dependencies]
+med-ia-fixtures = { path = "../../crates/med-ia-fixtures" }

@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
-members = ["crates/med-ia", "crates/med-ia-fixtures", "crates/med-ia-bench", "crates/med-ia-cli", "crates/med-ia-node"]
+exclude = ["apps/desktop"]
+members = ["crates/med-ia", "crates/med-ia-config", "crates/med-ia-fixtures", "crates/med-ia-bench", "crates/med-ia-cli", "crates/med-ia-node"]
 
 [workspace.package]
 version = "0.0.1"

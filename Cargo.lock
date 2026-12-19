@@ -570,10 +570,19 @@ dependencies = [
  "clap",
  "image",
  "med-ia",
+ "med-ia-config",
  "med-ia-fixtures",
  "rayon",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "med-ia-config"
+version = "0.0.1"
+dependencies = [
+ "med-ia",
+ "serde",
  "toml",
 ]
 

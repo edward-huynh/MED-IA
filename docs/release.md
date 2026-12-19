@@ -71,3 +71,15 @@ must be published too, or `napi.packageName` must be changed to a scope first.
 The usual flow is `napi create-npm-dirs`, build each target on its own runner,
 `napi artifacts`, then `napi pre-publish` and `npm publish`. None of that has
 been run: only darwin-arm64 has been built.
+
+## Desktop app
+
+`apps/desktop` builds with `cargo build --release` inside that directory. On
+macOS it needs full Xcode with the Metal toolchain (the Command Line Tools alone
+are not enough). Its licence check is separate: `cargo deny check` from
+`apps/desktop` uses the `deny.toml` there, which is a copy of the repository's.
+Keep the two in step.
+
+Nothing packages it yet: no `.app` bundle, code signing, notarisation, icon or
+installer, and no Homebrew cask. Those are the steps before it can be given to
+other people.

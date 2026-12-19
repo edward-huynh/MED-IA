@@ -1,7 +1,5 @@
 //! `med-ia`: optimise JPEG, PNG, GIF and WebP files.
 
-mod config;
-
 use std::io::{Read, Write};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
@@ -327,7 +325,7 @@ fn human(n: u64) -> String {
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
-    let cfg = match config::load(cli.config.as_ref()) {
+    let cfg = match med_ia_config::Config::load(cli.config.as_deref()) {
         Ok(c) => c,
         Err(e) => {
             eprintln!("error: config: {e}");

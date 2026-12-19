@@ -1,0 +1,15 @@
+[package]
+name = "med-ia-config"
+description = "Settings file shared by the med-ia command line and desktop app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+med-ia = { path = "../med-ia" }
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"

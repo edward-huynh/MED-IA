@@ -46,6 +46,30 @@ let out = optimize(&input, &opts)?;
 // out.larger_than_input
 ```
 
+## Desktop app
+
+`apps/desktop` is a GPUI window for the settings file the command line reads
+(`~/.config/med-ia/config.toml`): level, output format, size, background,
+metadata and lossless switches, with Save, Revert and Defaults. A "Try it" page
+runs the library on one image with the settings on screen, saved or not, and
+reports size, quality score and dimensions.
+
+```sh
+cd apps/desktop
+cargo run --release              # needs Xcode with the Metal toolchain on macOS
+cargo run --release -- --page output   # open on a page: compression, output, try
+```
+
+It is a separate Cargo workspace on purpose: GPUI pulls in about 800 crates,
+and the library, command line and npm package must not pay for that. See
+`apps/desktop/THIRD_PARTY.md` for what that brings in.
+
+What has been verified: the form logic (loading, saving, reverting, validation,
+the try-it run) has tests; the window opens and draws all three pages
+(checked from screenshots). What has not: clicking, typing, the file pickers and
+the save dialog through the real window, other platforms, and packaging as an
+`.app` (no bundle, signing or icon).
+
 ## Layout
 
 | Crate | Purpose |
@@ -53,6 +77,8 @@ let out = optimize(&input, &opts)?;
 | `crates/med-ia` | The library |
 | `crates/med-ia-cli` | `med-ia` command |
 | `crates/med-ia-node` | npm package `med-ia` (napi-rs) |
+| `crates/med-ia-config` | The settings file shared by the command line and the desktop app |
+| `apps/desktop` | Desktop settings app (GPUI), its own workspace |
 | `crates/med-ia-bench` | Size, SSIM and timing table; `--reference` also runs pngquant, jpegoptim, gifsicle |
 | `crates/med-ia-fixtures` | Synthetic test images |
 
@@ -61,7 +87,7 @@ let out = optimize(&input, &opts)?;
 1. Calibrate `level` on real images. Not done.
 2. npm package (napi-rs). Builds and passes its tests on macOS arm64 only; not published, other platforms not built. See [docs/release.md](docs/release.md).
 3. Homebrew tap. Formula written; its build and test commands were checked with `cargo install` from a release-style tarball, but `brew install` itself has not run (this machine's Command Line Tools were too old). See [docs/release.md](docs/release.md).
-4. Desktop settings app (gpui). Not started.
+4. Desktop settings app (GPUI). A first version runs on macOS, see [Desktop app](#desktop-app); not packaged, not tested by hand beyond launching it.
 
 ## Build
 

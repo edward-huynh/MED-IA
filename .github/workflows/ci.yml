@@ -41,6 +41,17 @@ jobs:
       - run: npm test
         working-directory: crates/med-ia-node
 
+  app:
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --locked
+      - run: cargo build --locked --release
+
   musl:
     runs-on: ubuntu-latest
     container: rust:alpine
