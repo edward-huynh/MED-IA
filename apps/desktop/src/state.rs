@@ -101,18 +101,6 @@ impl Draft {
     pub fn problem(&self) -> Option<String> {
         self.to_config().validate().err()
     }
-
-    /// One line describing what the level means, for the form.
-    pub fn level_summary(&self) -> String {
-        match med_ia::Level::new(self.level) {
-            Ok(l) => format!(
-                "Lossy results must score at least SSIM {:.3}. Palette results (PNG, GIF) must also keep every 64x64 block within a colour error of {:.1}.",
-                l.target_ssim(),
-                l.max_palette_chroma_error()
-            ),
-            Err(e) => e.to_string(),
-        }
-    }
 }
 
 /// The form's working state: what is on screen, what is on disk, and the last
@@ -204,28 +192,6 @@ impl TryResult {
         } else {
             100.0 * (1.0 - self.out_bytes as f64 / self.in_bytes as f64)
         }
-    }
-
-    pub fn describe(&self) -> String {
-        let kb = |n: usize| format!("{:.1} KB", n as f64 / 1024.0);
-        let state = if !self.changed {
-            "nothing smaller was found, file left as it was".to_string()
-        } else if self.larger_than_input {
-            "larger than the input, as the settings ask for a format or size".to_string()
-        } else {
-            format!("{:.1}% smaller", self.saved_percent())
-        };
-        format!(
-            "{}: {} to {} ({state}). {} {}x{}, quality score {:.4}, {} ms.",
-            self.file,
-            kb(self.in_bytes),
-            kb(self.out_bytes),
-            self.format.to_uppercase(),
-            self.width,
-            self.height,
-            self.ssim,
-            self.millis
-        )
     }
 }
 
@@ -406,24 +372,6 @@ mod tests {
     }
 
     #[test]
-    fn level_summary_follows_the_level() {
-        let low = Draft {
-            level: 5,
-            ..Draft::default()
-        }
-        .level_summary();
-        let high = Draft {
-            level: 100,
-            ..Draft::default()
-        }
-        .level_summary();
-        assert!(
-            low.contains("0.995") && high.contains("0.900"),
-            "{low} / {high}"
-        );
-    }
-
-    #[test]
     fn try_file_applies_the_settings() {
         let dir = std::env::temp_dir().join(format!("med-ia-app-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -441,7 +389,7 @@ mod tests {
         let r = try_file(&src, &converted.to_config()).unwrap();
         assert_eq!(r.format, "webp");
         assert_eq!((r.width, r.height), (1080, 720));
-        assert!(r.describe().contains("photo.jpg") && r.describe().contains("WEBP"));
+        assert_eq!(r.file, "photo.jpg");
         assert_eq!(
             suggested_output(&src, &r.format),
             dir.join("photo.optimised.webp")

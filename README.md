@@ -51,15 +51,17 @@ let out = optimize(&input, &opts)?;
 `apps/desktop` is a GPUI window for the settings file the command line reads
 (`~/.config/med-ia/config.toml`). A sidebar picks the section: Compression
 (level slider with presets), Output (format, size, background), Safety (metadata
-and lossless switches) and Try it, which runs the library on one image with the
-settings on screen, saved or not, and reports size, quality score and
-dimensions. A bar along the bottom has Defaults, Revert and Save, and the
+and lossless switches), Try it, which runs the library on one image with the
+settings on screen, saved or not and shows before, after, saved, quality score
+and size as tiles, and Appearance (system, light or dark theme and an accent
+colour, remembered in `app.toml` next to `config.toml`, which the command line
+never reads). A bar along the bottom has Defaults, Revert and Save, and the
 sidebar footer shows whether there are unsaved changes.
 
 ```sh
 cd apps/desktop
 cargo run --release              # needs Xcode with the Metal toolchain on macOS
-cargo run --release -- --page output   # open on a section: compression, output, safety, try
+cargo run --release -- --page output   # open on a section: compression, output, safety, try, appearance
 ```
 
 It is a separate Cargo workspace on purpose: GPUI pulls in about 800 crates,

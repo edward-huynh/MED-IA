@@ -17,6 +17,8 @@ publish = false
 gpui-kit = "1"
 med-ia = { path = "../../crates/med-ia" }
 med-ia-config = { path = "../../crates/med-ia-config" }
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
 
 [dev-dependencies]
 med-ia-fixtures = { path = "../../crates/med-ia-fixtures" }

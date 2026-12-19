@@ -4077,6 +4077,8 @@ dependencies = [
  "med-ia",
  "med-ia-config",
  "med-ia-fixtures",
+ "serde",
+ "toml 0.8.23",
 ]
 
 [[package]]
