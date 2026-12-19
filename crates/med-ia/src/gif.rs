@@ -11,7 +11,7 @@ use gif::{ColorOutput, DecodeOptions, DisposalMethod, Encoder, Frame, Repeat};
 use crate::error::{Error, Result};
 use crate::options::Options;
 use crate::raster::Raster;
-use crate::search::{lowest_passing, Candidate};
+use crate::search::{lowest_passing, lowest_passing_or_max, Candidate};
 use crate::ssim::ssim;
 
 /// Below this level frames are never merged.
@@ -20,7 +20,8 @@ const MERGE_FROM_LEVEL: u8 = 40;
 struct Anim {
     w: u16,
     h: u16,
-    repeat: Repeat,
+    /// `None` for a single frame: no loop extension is written.
+    repeat: Option<Repeat>,
     /// Full-canvas RGBA (alpha is 0 or 255) and delay in centiseconds.
     frames: Vec<(Raster, u16)>,
 }
@@ -29,15 +30,22 @@ fn err(e: impl std::fmt::Display) -> Error {
     Error::Decode(e.to_string())
 }
 
-fn decode_frames(input: &[u8]) -> Result<Anim> {
+fn decode_frames(input: &[u8], max_pixels: Option<u64>) -> Result<Anim> {
     let mut o = DecodeOptions::new();
     o.set_color_output(ColorOutput::RGBA);
     let mut dec = o.read_info(Cursor::new(input)).map_err(err)?;
     let (w, h) = (dec.width(), dec.height());
     let repeat = dec.repeat();
+    let frame_pixels = u64::from(w) * u64::from(h);
     let mut canvas = vec![0u8; usize::from(w) * usize::from(h) * 4];
     let mut frames = Vec::new();
     while let Some(f) = dec.read_next_frame().map_err(err)? {
+        if let Some(limit) = max_pixels {
+            let pixels = frame_pixels * (frames.len() as u64 + 1);
+            if pixels > limit {
+                return Err(Error::TooLarge { pixels, limit });
+            }
+        }
         let before = (f.dispose == DisposalMethod::Previous).then(|| canvas.clone());
         for y in 0..usize::from(f.height) {
             let cy = usize::from(f.top) + y;
@@ -93,6 +101,7 @@ fn decode_frames(input: &[u8]) -> Result<Anim> {
             }
         }
     }
+    let repeat = (frames.len() > 1).then_some(repeat);
     Ok(Anim {
         w,
         h,
@@ -235,7 +244,9 @@ fn encode(
     let mut out = Vec::new();
     {
         let mut enc = Encoder::new(&mut out, anim.w, anim.h, &flat).ok()?;
-        enc.set_repeat(anim.repeat).ok()?;
+        if let Some(r) = anim.repeat {
+            enc.set_repeat(r).ok()?;
+        }
         let blank = vec![tidx; w * h];
         for (k, cur) in indexed.iter().enumerate() {
             let prev = if k == 0 { &blank } else { &indexed[k - 1] };
@@ -291,14 +302,72 @@ pub(crate) struct Gif {
     pub ssim: f64,
 }
 
-/// Returns `None` when no candidate meets the quality target.
-pub(crate) fn optimize(input: &[u8], opts: &Options) -> Result<Option<Gif>> {
+/// Number of frames, without compositing.
+pub(crate) fn frame_count(input: &[u8]) -> Result<usize> {
+    let mut dec = DecodeOptions::new()
+        .read_info(Cursor::new(input))
+        .map_err(err)?;
+    let mut n = 0;
+    while dec.read_next_frame().map_err(err)?.is_some() {
+        n += 1;
+    }
+    Ok(n)
+}
+
+fn binarise(r: &mut Raster) {
+    for p in r.rgba.chunks_exact_mut(4) {
+        if p[3] >= 128 {
+            p[3] = 255;
+        } else {
+            p.copy_from_slice(&[0, 0, 0, 0]);
+        }
+    }
+}
+
+/// Optimise a GIF file. With `resize_to` every frame is scaled first, and a
+/// result is always produced (when the colour target cannot be met, the best
+/// palette is used). Returns `None` only when `resize_to` is `None` and no
+/// candidate meets the quality target.
+pub(crate) fn optimize(
+    input: &[u8],
+    opts: &Options,
+    resize_to: Option<(u32, u32)>,
+) -> Result<Option<Gif>> {
     if opts.lossless_only {
         return Ok(None);
     }
-    let anim = decode_frames(input)?;
+    let mut anim = decode_frames(input, opts.max_input_pixels)?;
+    if let Some((nw, nh)) = resize_to {
+        for (r, _) in &mut anim.frames {
+            *r = crate::resize::resize_raster(r, nw, nh);
+            binarise(r);
+        }
+        anim.w = nw as u16;
+        anim.h = nh as u16;
+    }
+    optimize_anim(anim, opts, resize_to.is_some())
+}
+
+/// Encode a single image as a GIF. Transparency is reduced to on/off. A
+/// result is always produced.
+pub(crate) fn from_raster(r: &Raster, opts: &Options) -> Result<Option<Gif>> {
+    if opts.lossless_only || r.w > u32::from(u16::MAX) || r.h > u32::from(u16::MAX) {
+        return Ok(None);
+    }
+    let mut frame = r.clone();
+    binarise(&mut frame);
+    let anim = Anim {
+        w: r.w as u16,
+        h: r.h as u16,
+        repeat: None,
+        frames: vec![(frame, 0)],
+    };
+    optimize_anim(anim, opts, true)
+}
+
+fn optimize_anim(mut anim: Anim, opts: &Options, force: bool) -> Result<Option<Gif>> {
     let (w, h) = (u32::from(anim.w), u32::from(anim.h));
-    let (kept, merge_floor) = merge(std::mem::take(&mut { anim.frames.clone() }), opts);
+    let (kept, merge_floor) = merge(std::mem::take(&mut anim.frames), opts);
 
     if let Some(colors) = opaque_colors(&kept, 255) {
         let pal = exact_palette(colors);
@@ -311,7 +380,7 @@ pub(crate) fn optimize(input: &[u8], opts: &Options) -> Result<Option<Gif>> {
 
     let counts = [8usize, 16, 32, 64, 128, 255];
     let target = opts.level.target_ssim();
-    let found = lowest_passing(&counts, target, |n| {
+    let eval = |n: usize| {
         let pal = quantised_palette(&kept, n);
         let indexed: Vec<Vec<u8>> = kept.iter().map(|(r, _)| index_canvas(r, &pal)).collect();
         let mean = kept
@@ -325,7 +394,12 @@ pub(crate) fn optimize(input: &[u8], opts: &Options) -> Result<Option<Gif>> {
             bytes,
             ssim: mean.min(merge_floor),
         })
-    });
+    };
+    let found = if force {
+        lowest_passing_or_max(&counts, target, eval)
+    } else {
+        lowest_passing(&counts, target, eval)
+    };
     Ok(found.map(|c| Gif {
         bytes: c.bytes,
         ssim: c.ssim,

@@ -53,3 +53,36 @@ pub(crate) fn optimize(input: &[u8], reference: &Raster, opts: &Options) -> Opti
     })?;
     Some((c.bytes, c.ssim))
 }
+
+/// libwebp cannot encode a side longer than this.
+const MAX_SIDE: u32 = 16383;
+
+/// Encode from pixels: a lossless candidate, plus a lossy one found by search
+/// unless `lossless_only`. The smaller one wins.
+pub(crate) fn encode_raster(reference: &Raster, opts: &Options) -> Option<Candidate> {
+    if reference.w > MAX_SIDE || reference.h > MAX_SIDE {
+        return None;
+    }
+    let enc = webp::Encoder::from_rgba(&reference.rgba, reference.w, reference.h);
+    let mut best = Candidate {
+        bytes: enc.encode_lossless().to_vec(),
+        ssim: 1.0,
+    };
+    if !opts.lossless_only {
+        let qualities: Vec<u8> = (30..=95).collect();
+        let lossy = lowest_passing(&qualities, opts.level.target_ssim(), |q| {
+            let bytes = enc.encode(f32::from(q)).to_vec();
+            let (decoded, _) = decode(&bytes).ok()?;
+            Some(Candidate {
+                ssim: ssim(reference, &decoded),
+                bytes,
+            })
+        });
+        if let Some(c) = lossy {
+            if c.bytes.len() < best.bytes.len() {
+                best = c;
+            }
+        }
+    }
+    Some(best)
+}

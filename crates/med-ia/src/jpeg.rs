@@ -7,7 +7,7 @@ use crate::error::{Error, Result};
 use crate::level::Level;
 use crate::options::Options;
 use crate::raster::Raster;
-use crate::search::{lowest_passing, Candidate};
+use crate::search::{lowest_passing, lowest_passing_or_max, Candidate};
 use crate::ssim::ssim;
 
 pub(crate) struct Jpeg {
@@ -128,4 +128,18 @@ pub(crate) fn optimize(
         }
     }
     Ok(best)
+}
+
+/// Lossy encode from opaque pixels. When no quality reaches the target the
+/// best one is used anyway, so a result is always produced.
+pub(crate) fn encode_raster(reference: &Raster, opts: &Options) -> Option<Candidate> {
+    let subsamp = if opts.level <= Level::new(15).expect("valid") {
+        Subsamp::None
+    } else {
+        Subsamp::Sub2x2
+    };
+    let qualities: Vec<u8> = (30..=95).collect();
+    lowest_passing_or_max(&qualities, opts.level.target_ssim(), |q| {
+        encode_lossy(reference, q, subsamp)
+    })
 }

@@ -92,16 +92,61 @@ fn palette_candidate(reference: &Raster, colors: usize, opts: &Options) -> Optio
     Some(Candidate { bytes, ssim: score })
 }
 
+fn palette_search(reference: &Raster, opts: &Options) -> Option<Candidate> {
+    const COLORS: [usize; 13] = [4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256];
+    lowest_passing(&COLORS, opts.level.target_ssim(), |n| {
+        palette_candidate(reference, n, opts)
+    })
+}
+
+/// Pixels to PNG without changing them: RGB when opaque, RGBA otherwise.
+fn plain_png(reference: &Raster, opts: &Options) -> Option<Vec<u8>> {
+    let alpha = reference.has_alpha();
+    let data: Vec<u8> = if alpha {
+        reference.rgba.clone()
+    } else {
+        reference
+            .rgba
+            .chunks_exact(4)
+            .flat_map(|p| [p[0], p[1], p[2]])
+            .collect()
+    };
+    let mut encoded = Vec::new();
+    {
+        let mut enc = png::Encoder::new(&mut encoded, reference.w, reference.h);
+        enc.set_color(if alpha {
+            png::ColorType::Rgba
+        } else {
+            png::ColorType::Rgb
+        });
+        enc.set_depth(png::BitDepth::Eight);
+        let mut w = enc.write_header().ok()?;
+        w.write_image_data(&data).ok()?;
+    }
+    oxipng::optimize_from_memory(&encoded, &oxipng_opts(opts)).ok()
+}
+
+/// Encode from pixels: a lossless candidate, plus a palette candidate unless
+/// `lossless_only`. The smaller one wins.
+pub(crate) fn encode_raster(reference: &Raster, opts: &Options) -> Option<Candidate> {
+    let mut best = plain_png(reference, opts).map(|bytes| Candidate { bytes, ssim: 1.0 });
+    if !opts.lossless_only {
+        if let Some(c) = palette_search(reference, opts) {
+            if best.as_ref().is_none_or(|b| c.bytes.len() < b.bytes.len()) {
+                best = Some(c);
+            }
+        }
+    }
+    best
+}
+
 /// `None` means no candidate was produced; the caller keeps the input.
 pub(crate) fn optimize(input: &[u8], reference: &Raster, opts: &Options) -> Result<Option<Png>> {
     let mut best = lossless(input, reference, opts).map(|bytes| Png { bytes, ssim: 1.0 });
 
     let icc = chunk_types(input).iter().any(|c| c == b"iCCP");
     if !opts.lossless_only && !(icc && !opts.strip_metadata) {
-        const COLORS: [usize; 13] = [4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256];
-        let target = opts.level.target_ssim();
-        if let Some(c) = lowest_passing(&COLORS, target, |n| palette_candidate(reference, n, opts))
-        {
+        if let Some(c) = palette_search(reference, opts) {
             if best.as_ref().is_none_or(|b| c.bytes.len() < b.bytes.len()) {
                 best = Some(Png {
                     bytes: c.bytes,

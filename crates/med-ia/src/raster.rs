@@ -36,6 +36,26 @@ impl Raster {
         (cb, cr)
     }
 
+    /// Composite onto an opaque background colour.
+    pub fn flatten(&self, bg: [u8; 3]) -> Raster {
+        if !self.has_alpha() {
+            return self.clone();
+        }
+        let mut out = Vec::with_capacity(self.rgba.len());
+        for p in self.rgba.chunks_exact(4) {
+            let a = u32::from(p[3]);
+            for c in 0..3 {
+                out.push(((u32::from(p[c]) * a + u32::from(bg[c]) * (255 - a) + 127) / 255) as u8);
+            }
+            out.push(255);
+        }
+        Raster {
+            w: self.w,
+            h: self.h,
+            rgba: out,
+        }
+    }
+
     pub fn alpha(&self) -> Vec<u8> {
         self.rgba.chunks_exact(4).map(|p| p[3]).collect()
     }
