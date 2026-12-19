@@ -66,8 +66,11 @@ let out = optimize(&input, &opts)?;
 ## Build
 
 Needs Rust 1.88 or newer, a C toolchain and `cmake` (libjpeg-turbo and libwebp
-are built from source). Tested on macOS arm64 only. The CI file covers Linux
-x86_64, arm64 and musl but has never run.
+are built from source). The whole workspace (library, CLI, Node addon crate,
+all tests) was built and tested on macOS arm64, and on Linux arm64 with glibc
+(`rust:1`, Debian) and with musl (`rust:alpine`), both in Docker. Not tested:
+Linux or macOS on x86_64, and the npm package on Linux (only the Rust side
+builds there so far). The CI file covers more platforms but has never run.
 
 ```sh
 cargo test --workspace --release
