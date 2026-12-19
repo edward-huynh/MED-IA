@@ -1,13 +1,67 @@
 # opt-media
 
-Image compression library for JPEG, PNG, GIF and WebP, written in Rust.
+Image compression for JPEG, PNG, GIF and WebP, written in Rust.
 
-**Status: early development, nothing usable yet.**
+- Keeps the input format. JPEG in, JPEG out.
+- Never returns a file larger than the input.
+- One control, `level` (5 to 100), drives every lossy decision through a
+  quality target measured with SSIM. See [docs/policy.md](docs/policy.md).
+- Keeps animation in GIFs.
 
-Planned deliverables:
+**Status: early development (v0.0.1).** Tested on synthetic images only. Not
+yet validated on real photographs or signage content, see the calibration log
+in `docs/policy.md`. Nothing is published to crates.io, npm or Homebrew yet.
 
-- Rust crate and an npm package (`npm install opt-media`).
-- Command-line tool, installable with Homebrew.
-- Desktop settings app (later).
+## Use
 
-Design lives in `docs/`. Licence: MIT OR Apache-2.0.
+Command line:
+
+```sh
+cargo run --release -p opt-media-cli -- photo.jpg                # replace in place
+cargo run --release -p opt-media-cli -- -l 60 -r -o out/ images/ # a directory tree
+cargo run --release -p opt-media-cli -- --json --dry-run a.png   # report only
+cat a.png | cargo run --release -p opt-media-cli -- - > b.png
+```
+
+Rust:
+
+```rust
+use opt_media::{optimize, Level, Options};
+
+let input = std::fs::read("photo.jpg")?;
+let opts = Options { level: Level::new(40)?, ..Options::default() };
+let out = optimize(&input, &opts)?;
+// out.bytes, out.format, out.width, out.height, out.changed, out.ssim
+```
+
+## Layout
+
+| Crate | Purpose |
+|---|---|
+| `crates/opt-media` | The library |
+| `crates/opt-media-cli` | `opt-media` command |
+| `crates/opt-media-bench` | Size, SSIM and timing table; `--reference` also runs pngquant, jpegoptim, gifsicle |
+| `crates/opt-media-fixtures` | Synthetic test images |
+
+## Roadmap
+
+1. Calibrate `level` on real images. Not done.
+2. npm package (napi-rs). Not started.
+3. Homebrew tap. Formula written and tried locally, see [docs/release.md](docs/release.md).
+4. Desktop settings app (gpui). Not started.
+
+## Build
+
+Needs Rust 1.88 or newer, a C toolchain and `cmake` (libjpeg-turbo and libwebp
+are built from source). Tested on macOS arm64 only. The CI file covers Linux
+x86_64, arm64 and musl but has never run.
+
+```sh
+cargo test --workspace --release
+cargo deny check licenses bans sources
+```
+
+## Licence
+
+MIT OR Apache-2.0. Provenance rules are in [docs/provenance.md](docs/provenance.md);
+third-party licences are in [THIRD_PARTY.md](THIRD_PARTY.md).
